@@ -98,9 +98,18 @@ def font_status(directory: Path | None = None) -> dict:
 
 
 def _as_url(url: str) -> str:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme:
-        return url
+    """本地路径 → file:// URI；真 URL 原样返回。
+
+    Windows 的盘符路径（`C:` 开头）会被 urlparse 当成 scheme='c'——
+    那不是协议，是本地路径：它必须走 file://，否则 urlopen 报
+    「unknown url type: c」（Windows 真机实测，exit 4）。
+    """
+    drive = (len(url) > 2 and url[0].isalpha() and url[1:2] == ":"
+             and url[2:3] in ("\\", "/"))
+    if not drive:
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme:
+            return url
     return Path(url).expanduser().resolve().as_uri()
 
 

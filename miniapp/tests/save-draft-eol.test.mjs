@@ -17,7 +17,6 @@
 // 写操作一律落在 /tmp 的样例盘副本上，不碰任何真实稿盘。
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -25,6 +24,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 
+import { discoverPython } from '../miniapp/node/python_discovery.mjs';
 import { start } from '../miniapp/node/server.mjs';
 
 // fileURLToPath：Windows 上 URL 的 pathname 是 /C:/...，不能直接当路径用。
@@ -41,27 +41,18 @@ let base = '';
 let dispose = null;
 
 /** 这台机器上有 Python ≥3.10 吗（没有就跳过这份端到端测试）。 */
-function pythonReady() {
-  return new Promise((resolve) => {
-    const candidates = ['python3', 'python'];
-    let index = 0;
-    const next = () => {
-      if (index >= candidates.length) {
-        resolve(false);
-        return;
-      }
-      const command = candidates[index];
-      index += 1;
-      const child = spawn(command, ['-c', 'import sys; print(1 if sys.version_info >= (3, 10) else 0)'], {
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      let out = '';
-      child.stdout?.on('data', (chunk) => { out += String(chunk); });
-      child.once('error', () => next());
-      child.once('exit', () => { resolve(out.trim() === '1'); });
-    };
-    next();
-  });
+/**
+ * 这台机器上有 Python ≥3.10 吗（没有就跳过这份端到端测试）。
+ *
+ * 用的是产品模块 python_discovery.mjs 的发现流程，不另写一份探测：
+ * 旧写法只在「命令根本不存在」时往下探，命令在、但退出码非零（Windows 的
+ * Microsoft Store 占位别名就是退出码 9009）就立刻判成不可用——于是
+ * PATH 上明明有好的 python，整份端到端测试却被静默跳过。
+ * 产品模块把这种情况分成 broken/old/missing 三类，坏的就继续往下探。
+ */
+async function pythonReady() {
+  const state = await discoverPython();
+  return Boolean(state && state.ok);
 }
 
 function freePort() {

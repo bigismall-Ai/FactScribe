@@ -22,8 +22,10 @@ def _read(path):
 
 
 def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    # 二进制写：落盘字节＝被哈希的字节（Windows 上文本模式会写 CRLF，
+    # 与「按 LF 字节算出来的哈希」对不上，闸就会正确地报哈希不符）。
+    with open(path, "wb") as fh:
+        fh.write(text.encode("utf-8"))
 
 
 class TestFrenchNumbers(unittest.TestCase):
@@ -308,8 +310,11 @@ class TestCaseDimension(unittest.TestCase):
         offdir = os.path.join(run, "official")
         os.makedirs(offdir, exist_ok=True)
         slug = "张某诉某公司劳动争议案"
-        with open(os.path.join(offdir, slug + ".txt"), "w", encoding="utf-8") as f:
-            f.write(off)
+        # 二进制写：官方正文副本的落盘字节必须＝卡里声明的
+        # OFFICIAL_TEXT_SHA256 所依据的字节（文本模式在 Windows 上写 CRLF，
+        # 与按 LF 算出的哈希对不上 ⇒ 闸正确地报 CASE_OFFICIAL_HASH_MISMATCH）。
+        with open(os.path.join(offdir, slug + ".txt"), "wb") as f:
+            f.write(off.encode("utf-8"))
         fields = {
             "CASE_NO": "（2023）渝01民终7708号",
             "JUDGE_DATE": "2023.10.20",
@@ -320,8 +325,8 @@ class TestCaseDimension(unittest.TestCase):
         card = "# 案例证据卡\n" + "".join(f"{k}: {v}\n" for k, v in fields.items())
         card += "--- OFFICIAL TEXT ---\n" + off
         card_path = os.path.join(run, slug + ".case.card.txt")
-        with open(card_path, "w", encoding="utf-8") as f:
-            f.write(card)
+        with open(card_path, "wb") as f:
+            f.write(card.encode("utf-8"))
         os.makedirs(os.path.join(tmp, "facts"), exist_ok=True)
         fact_src = f"runs/run-20261114-case/{slug}.case.card.txt"
         sha = hashlib.sha256(card_path.encode("utf-8")).hexdigest()

@@ -107,8 +107,8 @@ def build_legal_project(base: Path, extra_toml: str = "") -> Path:
     root = Path(base)
     for d in ("sections", "facts", "results/corpus-legal"):
         (root / d).mkdir(parents=True, exist_ok=True)
-    (root / "results/corpus-legal" / "L3121-27.xml").write_text(
-        XML_TEXT, encoding="utf-8")
+    (root / "results/corpus-legal" / "L3121-27.xml").write_bytes(
+        XML_TEXT.encode("utf-8"))
     (root / "results/corpus-legal" / "index.json").write_text(
         json.dumps(INDEX, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8")
@@ -193,7 +193,10 @@ def build_es_view(root: Path, corpus_rel: str = "results/corpus-legal",
         text,
         "",
     ])
-    (es / "a2.es.card.txt").write_text(card, encoding="utf-8")
+    # 二进制写：落盘字节＝索引里钉的哈希所依据的字节。
+    # 文本模式在 Windows 上会写 CRLF，与 card.encode("utf-8") 算出的
+    # 哈希对不上，闸就会正确地报 ES_CARD_SHA256_MISMATCH——闸没错，夹具错了。
+    (es / "a2.es.card.txt").write_bytes(card.encode("utf-8"))
     index = {
         "act_id": ES_ACT_ID,
         "act_title": "Ley 39/2015",

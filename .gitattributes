@@ -1,0 +1,18 @@
+# 仓里的文本一律 LF 落盘。
+#
+# 为什么：Windows 的 git 默认 core.autocrlf=true（Git for Windows 装在系统级
+# 配置里），checkout 会把仓里的 LF 改成 CRLF——**一个字节**。
+# 仓里有逐字节锁：法律语料的 sha256 夹具、tests/conformance/project.json 的
+# 投影逐字节比对、tests/golden 的行为基线。checkout 改一个字节，这些锁就全红，
+# 而那不是产品变了，是环境在改产品的字节。
+#
+# 真机实测（2026-11-29）：CI 的 windows 格 181 红里，5 条是 checkout 转换带来的
+# sha256/换行漂移；.gitattributes 之后 checkout 落回 LF，与仓里的 blob 逐字节一致。
+* text=auto eol=lf
+
+# 二进制明确标记（text=auto 靠启发式识别，这里写死更稳）
+*.ttf binary
+*.ttc binary
+*.pdf binary
+*.png binary
+*.zip binary

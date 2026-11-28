@@ -70,12 +70,15 @@ REPORT_JSON = """\
 
 def _dir_manifest(root: Path, skip: tuple = ()) -> dict:
     out = {}
+    # skip 的前缀按**本平台**的形状比（Windows 上分隔符是反斜杠）：
+    # rel 是 str(relative_to(root))，那是本机的形状。
+    prefixes = tuple(str(Path(p)) for p in skip)
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames.sort()
         for name in sorted(filenames):
             full = Path(dirpath) / name
             rel = str(full.relative_to(root))
-            if any(rel.startswith(prefix) for prefix in skip):
+            if any(rel.startswith(prefix) for prefix in prefixes):
                 continue
             try:
                 out[rel] = hashlib.sha256(full.read_bytes()).hexdigest()

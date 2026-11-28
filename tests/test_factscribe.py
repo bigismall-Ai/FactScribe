@@ -242,8 +242,10 @@ class TestBadSourcePathWording(unittest.TestCase):
             root = make_project(tmp, facts=FACTS, bib=BIB_OK,
                                 sections={"a.tex": "正文没有任何数字\n"})
             f = root / "facts" / "f.toml"
+            # TOML 基本字符串：Windows 的绝对路径要转义，否则配置解析失败
+            # （exit 2），那条红跟被测的判据无关。
             f.write_text(f.read_text(encoding="utf-8").replace(
-                'source = "results/raw.md"', 'source = "%s"' % src),
+                'source = "results/raw.md"', 'source = %s' % _toml_escape(src)),
                 encoding="utf-8")
             return run_json(["audit", str(root), "--json"])
 

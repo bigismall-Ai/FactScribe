@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -37,7 +38,9 @@ def set_key(project: Path, key: str, value: str) -> None:
     lines = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("%s =" % key):
-            line = '%s = "%s"' % (key, value)
+            # TOML 基本字符串：Windows 的绝对路径要转义，否则配置解析失败
+            # （exit 2），那条红跟被测的判据无关。
+            line = "%s = %s" % (key, json.dumps(str(value), ensure_ascii=False))
         lines.append(line)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

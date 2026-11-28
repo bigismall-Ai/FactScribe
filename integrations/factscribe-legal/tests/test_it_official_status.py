@@ -355,7 +355,8 @@ class TestAdapterWiring(unittest.TestCase):
         self.assertEqual(out["status"], STATUS_REPEALED)
         self.assertEqual(out["status_source"],
                          "it:normattiva_akn_provvedimento_abrogato@2026-11-20")
-        self.assertEqual(calls, [("090G0294", "1990-08-18", "20261116")])
+        # 官方通道问的是「参考日生效的那一版」（时间/历史版本只走 AKN 通道）
+        self.assertEqual(calls, [("090G0294", "1990-08-18", "20261120")])
 
     def test_unreachable_official_is_unknown(self):
         """官方通道连不上 ⇒ unknown（不许猜）。"""

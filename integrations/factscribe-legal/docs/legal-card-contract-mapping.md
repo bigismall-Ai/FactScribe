@@ -166,7 +166,7 @@ CCNL＝末次协议到期日（细则见时点表 `2）。
 | `LICENCE` | 同上 `:14` | `source_licence` | 直映 | CC BY 4.0 |
 | `ATTRIBUTION` | 同上 `:15` | — | 国别专属 | 署名 |
 | —（卡上无） | — | `effective_from`/`effective_to` | **缺** | 实读 `corpus/it/run-20261116-it-1990n241/official/act.akn.xml`：AKN 头部是 `<act name="monovigente">`，grep 只命中 `datatype="xsd:date"`，**没有任何 vigenza／生效区间属性** ⇒ 法条层取不到生效区间 |
-| —（卡上无） | — | `status` | **转换** | 官方件无「在效」布尔字段 ⇒ 改从**国家官方法律数据库的合并版本**自证：合并版本带 act 级废止标记（`PROVVEDIMENTO ABROGATO`＝整部法件被废止）⇒ `repealed`；无该标记 ⇒ `in_force`；官方取不到或判不出 ⇒ `unknown`（不猜）。段落级标记（`ARTICOLO ABROGATO`／`COMMA ABROGATO`／`LETTERA ABROGATA`／`PERIODO ABROGATO`）**不算**整部法废止——实测现行有效的 190/2012 合并版本里就有 10 处 `COMMA ABROGATO`。判据与取件纪律见 `factscribe_legal/it_official.py`；`status_source` 取 `it:normattiva_akn@<asof>`／`it:normattiva_akn_provvedimento_abrogato@<asof>`／`it:normattiva_akn_unavailable` 等 |
+| —（卡上无） | — | `status` | **转换** | 官方件无「在效」布尔字段 ⇒ 改从**国家官方法律数据库的合并版本**自证：合并版本带 act 级废止标记（`PROVVEDIMENTO ABROGATO`＝整部法件被废止）⇒ `repealed`；无该标记 ⇒ `in_force`；官方取不到或判不出 ⇒ `unknown`（不猜）。段落级标记（`ARTICOLO ABROGATO`／`COMMA ABROGATO`／`LETTERA ABROGATA`／`PERIODO ABROGATO`）**不算**整部法废止——实测现行有效的 190/2012 合并版本里就有 10 处 `COMMA ABROGATO`。判据与取件纪律见 `factscribe_legal/it_official.py`；`status_source` 取 `it:normattiva_akn@<asof>`／`it:normattiva_akn_provvedimento_abrogato@<asof>`／`it:normattiva_akn_unavailable` 等。意大利闸（`verify-it`）也直接用这份判定：官方说整部法已废止 ⇒ 新黄牌 `IT_STATUS_REPEALED` |
 | —（卡上无） | — | `fetched_at` | **缺** | 意大利法条卡片无取件时刻 |
 | —（卡上无） | — | `source_url` | **缺** | 意大利法条卡片只有 `SOURCE_FILE`，无源 URL（判例卡才有） |
 

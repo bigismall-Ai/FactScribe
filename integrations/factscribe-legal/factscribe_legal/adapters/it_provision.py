@@ -62,7 +62,7 @@ import hashlib
 import os
 import re
 
-from ..it_official import judge_akn, status_source_for
+from ..it_official import resolve_status, status_source_for
 from ..it_verify import _plain_text as _it_plain_text
 from .base import (FIELD_ASOF, FIELD_CANONICAL_ID, FIELD_DECIDED_ON,
                    FIELD_EFFECTIVE_FROM, FIELD_EFFECTIVE_TO, FIELD_FACE,
@@ -180,17 +180,23 @@ def _resolve_status(source, fields, index, asof, artifact_date,
     """
     index = index if isinstance(index, dict) else {}
 
+    codice = (fields.get("CODICE_REDAZIONALE") or "").strip() \
+        or str(index.get("codice_redazionale") or "").strip()
+    data_gu = (fields.get("DATA_GU") or "").strip() \
+        or str(index.get("data_gu") or "").strip() \
+        or _data_gu_from_eli(fields.get("ACT_ELI") or "")
+    data_vig = (fields.get("FETCH_VIGENZA") or "").strip() \
+        or str(index.get("fetch_vigenza") or "").strip()
+
     if official_resolver is not None:
-        codice = (fields.get("CODICE_REDAZIONALE") or "").strip() \
-            or str(index.get("codice_redazionale") or "").strip()
-        data_gu = (fields.get("DATA_GU") or "").strip() \
-            or str(index.get("data_gu") or "").strip() \
-            or _data_gu_from_eli(fields.get("ACT_ELI") or "")
-        data_vig = (fields.get("FETCH_VIGENZA") or "").strip() \
-            or str(index.get("fetch_vigenza") or "").strip()
+        # 显式注入的官方通道：**优先**用它，问的是「参考日生效的那一版」
+        # （时间/历史版本查询只走 AKN 通道）。
+        compact = (str(reference_date or "").strip() or data_vig).replace("-", "")
+        if not compact:
+            return STATUS_UNKNOWN, "it:normattiva_akn_unavailable"
         try:
             decision = _call_official(official_resolver, codice, data_gu,
-                                       data_vig)
+                                       compact)
         except Exception:
             # 官方通道不可达 ⇒ unknown（不猜，也不落 in_force）
             return STATUS_UNKNOWN, "it:normattiva_akn_unavailable"
@@ -203,27 +209,34 @@ def _resolve_status(source, fields, index, asof, artifact_date,
             or status_source_for(decision, asof)
         return status, source
 
+    # 本地钉住的那份官方整件（卡上 SOURCE_FILE 指的那份合并版本）
+    local = b""
     rel = (fields.get("SOURCE_FILE") or "").strip()
-    if not rel:
+    if rel:
+        path = os.path.join(os.path.dirname(os.path.abspath(str(source))), rel)
+        if os.path.exists(path):
+            with open(path, "rb") as fh:
+                local = fh.read()
+            declared = (fields.get("OFFICIAL_XML_SHA256") or "").strip().lower()
+            if declared:
+                actual = hashlib.sha256(local).hexdigest()
+                if actual != declared:
+                    # 官方件被人动过 ⇒ 不用它判效力（哈希对不上）
+                    return STATUS_UNKNOWN, "it:normattiva_akn_hash_mismatch"
+    elif not data_vig:
+        # 既没有官方件、也没有取件日期 ⇒ 判不出
         return STATUS_UNKNOWN, "it:normattiva_akn_unavailable"
-    path = os.path.join(os.path.dirname(os.path.abspath(str(source))), rel)
-    if not os.path.exists(path):
-        return STATUS_UNKNOWN, "it:normattiva_akn_unavailable"
-    declared = (fields.get("OFFICIAL_XML_SHA256") or "").strip().lower()
-    with open(path, "rb") as fh:
-        raw = fh.read()
-    if declared:
-        actual = hashlib.sha256(raw).hexdigest()
-        if actual != declared:
-            # 官方件被人动过 ⇒ 不用它判效力（哈希对不上）
-            return STATUS_UNKNOWN, "it:normattiva_akn_hash_mismatch"
-    ref = str(reference_date or "").strip()
-    if ref and artifact_date != ref:
-        # 参考日与官方件钉住的那版不一致 ⇒ 判不出（版本差 ⇒ unknown）
-        return STATUS_UNKNOWN, "it:normattiva_akn_version_gap@%s" % ref
-    decision = judge_akn(raw)
-    decision["source"] = status_source_for(decision, asof)
-    return decision["status"], decision["source"]
+
+    # 默认链路：本地件能答就本地答（零网络）；答不了按参考日去官方通道
+    # （缓存优先；实发要 `FACTSCRIBE_IT_OFFICIAL_LIVE=1` 授权）。
+    decision = resolve_status(
+        local_akn=local or None, local_asof=artifact_date,
+        reference_date=reference_date, codice_redaz=codice,
+        data_gu=data_gu, data_vigenza=data_vig)
+    status = str(decision.get("status") or STATUS_UNKNOWN).strip()
+    source = str(decision.get("source") or "").strip() \
+        or status_source_for(decision, asof)
+    return status, source
 
 
 def _call_official(resolver, codice_redaz, data_gu, data_vigenza):

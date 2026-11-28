@@ -14,6 +14,7 @@
     IT_QUOTE_MISMATCH          事实里的数值不真的出现在该条官方正文里
   黄
     IT_VERSION_GAP             钉住的是另一个日期的时点版本，与本次参考日不一致
+    IT_STATUS_REPEALED         国家官方法律数据库的合并版本把该法件标为已废止
 
 退出码沿用上游：0 绿 / 1 红 / 2 配置错 / 3 黄
 """
@@ -52,7 +53,12 @@ def _is_it_card(path):
     return path.endswith(".it.card.txt")
 
 
-def verify_it(project_dir, corpus_dir, reference_date):
+def verify_it(project_dir, corpus_dir, reference_date, resolver=None):
+    """意大利法条闸。
+
+    resolver：官方通道解析器（可空）——**不传就用包内默认解析器**
+    （`factscribe_legal/it_official.py` 的默认装配，调用方不用注入）。
+    """
     findings = []
     idx_path = os.path.join(corpus_dir, "index.json")
     if not os.path.exists(idx_path):
@@ -64,11 +70,13 @@ def verify_it(project_dir, corpus_dir, reference_date):
     official_path = os.path.join(corpus_dir, official_rel)
     official_sha = ""
     official_raw = b""
+    official_ok = False
     if os.path.exists(official_path):
         with open(official_path, "rb") as fh:
             official_raw = fh.read()
         official_sha = _sha256_bytes(official_raw)
-        if official_sha != index.get("source_sha256"):
+        official_ok = official_sha == index.get("source_sha256")
+        if not official_ok:
             findings.append(Finding(
                 "IT_SOURCE_HASH_MISMATCH", "red", "corpus",
                 f"官方整件 {official_rel} 的哈希与索引不符"
@@ -174,7 +182,14 @@ def verify_it(project_dir, corpus_dir, reference_date):
                     "IT_QUOTE_MISMATCH", "red", loc,
                     f"事实 {fact.get('id')} 的值 {val} 不出现在条文 {eid} 的官方正文里"))
 
-    # ---- 2. 版本基准日与参考日是否一致 ----
+    # ---- 2. 官方效力自证（国家官方法律数据库的合并版本）----
+    # 只在官方**确实答了**时才有话说；判不出不报（判不出不是「问题」，
+    # 也不许拿旧的「按抓件日推」口径充数）。
+    findings.extend(_official_status_findings(
+        corpus_dir, index, reference_date, resolver,
+        official_raw if official_ok else b""))
+
+    # ---- 3. 版本基准日与参考日是否一致 ----
     # ⚠️ version_date 只是合并文本自身的日期戳（最后一次修法日），不是「这一版在什么时候生效」。
     #    真正可比的是取件时用的 dataVigenza（fetch_reference_date）——它是「参考日当天生效的版本」。
     fetch_ref = index.get("fetch_reference_date") or ""
@@ -197,6 +212,41 @@ def verify_it(project_dir, corpus_dir, reference_date):
             findings.append(Finding("IT_PROV_UNKNOWN", "red", loc,
                                     f"引用了语料里没有的意大利条文 {eid}"))
     return findings, index
+
+
+def _official_status_findings(corpus_dir, index, reference_date,
+                               resolver=None, local_akn=b""):
+    """官方合并版本的 act 级废止标记 ⇒ 黄牌 `IT_STATUS_REPEALED`。
+
+    判定链（默认**零网络**；联网要显式授权）：
+
+      1. 语料里钉住的那份官方整件（哈希已核）＝「A 日生效的合并版本」，
+         A＝索引的 `fetch_reference_date`；
+      2. 参考日 R ≤ A：整件说在效 ⇒ R 日也在效（废止单调）；整件说废止 ⇒
+         废止日未知 ⇒ 判不出（不报）；
+      3. 参考日 R > A：本地这版答不了 ⇒ 走**默认官方通道**（缓存优先；
+         实发要 `FACTSCRIBE_IT_OFFICIAL_LIVE=1` 授权）⇒ 官方说废止才报；
+      4. 判不出（官方不可达/未授权）⇒ 不报：判不出不是「问题」，更不许
+         退回旧的「按抓件日推」的弱口径。
+
+    判据与取件纪律见 `factscribe_legal/it_official.py`。
+    """
+    from . import it_official
+    decision = it_official.resolve_status(
+        local_akn=local_akn or None,
+        local_asof=str(index.get("fetch_reference_date") or "").strip(),
+        reference_date=reference_date,
+        codice_redaz=str(index.get("codice_redazionale") or "").strip(),
+        data_gu=str(index.get("data_gu") or "").strip(),
+        data_vigenza=str(index.get("fetch_vigenza") or "").strip(),
+        resolver=resolver)
+    if decision.get("status") != "repealed":
+        return []
+    return [Finding(
+        "IT_STATUS_REPEALED", "yellow", "corpus",
+        "国家官方法律数据库的合并版本把该法件标为已废止（act 级 "
+        "PROVVEDIMENTO ABROGATO）——参考日 %s 引用的条文已不现行有效"
+        % (reference_date or "—"))]
 
 
 def render_it(findings, index=None):

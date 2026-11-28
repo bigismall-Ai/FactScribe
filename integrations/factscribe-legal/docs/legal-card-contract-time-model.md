@@ -117,6 +117,12 @@
   `dataVigenza` 实测不生效（传历史日期仍返回现行版）；AKN 两步走
   （先 GET ELI 的 CONSOLIDATED 页建会话，再从页面解析参数一致的
   `/do/atto/caricaAKN` 链接，同会话取 AKN）才是按日期取版本的可靠办法。
+- **闸也用它**（`factscribe_legal/it_verify.py`）：意大利闸的默认路径直接
+  判语料里钉住的那份官方整件（哈希已核）⇒ 官方说整部法已废止就报黄牌
+  `IT_STATUS_REPEALED`（与法国闸的 `LEGAL_PROV_REPEALED` 同一档：已失效是黄牌
+  不是红牌）。默认**零网络**；参考日比钉住的那版新时，要按参考日现取官方合并版本
+  才判得出来（`FACTSCRIBE_IT_OFFICIAL_LIVE=1` 授权实发，同一 asof 命中缓存就不再
+  发）；判不出就**不报**（判不出不是「问题」，也不许拿旧口径充数）。
 - **仍缺**：`effective_from`/`effective_to`（官方合并版本无生效区间属性），
   以及**没有官方合并版本可依的法条**（仓外批量件）⇒ 判不出时落 `unknown`。
 

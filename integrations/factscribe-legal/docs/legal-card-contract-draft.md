@@ -283,6 +283,9 @@ asof:            2026-11-17
    `it:normattiva_akn@<asof>`／`it:normattiva_akn_provvedimento_abrogato@<asof>`／
    `it:normattiva_akn_unavailable` 等，判据出处一眼可查。
    ⚠️ 对外措辞只写「**国家官方法律数据库的合并版本**」，不写「官方公布的正式文本」。
+   落地形态：**默认路径零网络**（判语料里钉住的那份官方整件）；参考日更新时要按
+   参考日现取才判得出来（`FACTSCRIBE_IT_OFFICIAL_LIVE=1` 授权实发，同一 asof 命中
+   缓存就不再发）；判不出落 `unknown`，闸不因此报牌。
 
 ---
 

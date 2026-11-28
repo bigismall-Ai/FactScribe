@@ -59,7 +59,11 @@ HTML 错误页——本模块把「返回的不是 AKN」当失败处理（fail-
 本模块**只读、零 LLM、不写盘**；网络访问全部可注入（`opener` / `sleep_fn` /
 `rand_fn`）⇒ 离线测试不真睡、不打官方站。
 """
+import base64
+import hashlib
 import html
+import json
+import os
 import random
 import re
 import threading
@@ -68,6 +72,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 
 __all__ = [
     "ACT_REPEAL_MARKER", "PARA_MARKERS", "ROBOTS_DISALLOWED",
@@ -76,6 +81,10 @@ __all__ = [
     "ItOfficialError", "ItOfficialUnavailable", "ItOfficialRobots",
     "judge_akn", "official_status", "status_source_for", "robots_allows",
     "compact_iso", "NormattivaClient",
+    "ENV_LIVE", "ENV_CACHE", "DEFAULT_CACHE_DIR", "LEDGER_NAME",
+    "live_allowed", "cache_key", "OfficialStatusCache",
+    "OfficialStatusResolver", "default_resolver", "set_default_resolver",
+    "reset_default_resolver", "status_at_reference", "resolve_status",
 ]
 
 # ---- 判据标记 ----------------------------------------------------------
@@ -457,3 +466,283 @@ class NormattivaClient:
         decision = official_status(raw, compact_iso(data_vigenza))
         decision["url"] = url
         return decision
+
+# ---------------------------------------------------------------------------
+# 默认通道：装配 ＋ 缓存 ＋ 台账（让「用户不用注入也能走官方自证」）
+# ---------------------------------------------------------------------------
+#
+# 三件事，各有各的理由：
+#
+# 1. **实发要显式授权**（`FACTSCRIBE_IT_OFFICIAL_LIVE=1` 才开）。闸与 CI 必须
+#    保持离线可复现（既有 11 条子命令的 --help/stdout 是冻结快照），也不该在
+#    没人要求时去打扰官方站。默认不开 ⇒ 默认路径**零网络**。
+# 2. **缓存**：同一 asof 的判定不重复打站（键＝编纂号＋公布日＋生效日）。
+#    缓存目录默认在**用户目录**（`~/.cache/factscribe/it-official/`）⇒ 仓内
+#    语料、事实账、既有卡一个字节都不动。
+# 3. **台账**（`ledger.jsonl`）：命中几次、实发几次、失败几次都留痕，
+#    便于事后核对「这一轮到底打了官方站几次」。
+
+ENV_LIVE = "FACTSCRIBE_IT_OFFICIAL_LIVE"
+ENV_CACHE = "FACTSCRIBE_IT_OFFICIAL_CACHE"
+DEFAULT_CACHE_DIR = os.path.join("~", ".cache", "factscribe", "it-official")
+LEDGER_NAME = "ledger.jsonl"
+
+
+def live_allowed():
+    """是否允许真的去官方站取（默认否）。"""
+    return str(os.environ.get(ENV_LIVE, "")).strip().lower() in (
+        "1", "true", "yes", "on")
+
+
+def cache_key(codice_redaz, data_gu, data_vigenza):
+    """缓存键＝编纂号＋公布日＋生效日（同一 asof ⇒ 同一把钥匙）。"""
+    return "%s_%s_%s" % (str(codice_redaz or "").strip(),
+                         str(data_gu or "").strip(),
+                         str(data_vigenza or "").strip())
+
+
+class OfficialStatusCache:
+    """官方判定的磁盘缓存 ＋ 留痕台账（只读派生，不进仓）。
+
+    * 缓存条目：`<key>.json`——判定 ＋ AKN 字节（base64）＋ 哈希 ＋ 取件时刻；
+      读缓存时**重新判定**（判据升级后旧缓存自动跟着变，不必重打官方站）；
+    * 台账：`ledger.jsonl`——一行一事件（`hit`/`miss`/`send`/`send_ok`/
+      `send_failed`），计数在内存里也留一份。
+    """
+
+    def __init__(self, directory=None):
+        base = directory or os.environ.get(ENV_CACHE) or DEFAULT_CACHE_DIR
+        self.directory = os.path.abspath(os.path.expanduser(str(base)))
+        self.counters = {"hits": 0, "misses": 0, "writes": 0,
+                         "ledger_errors": 0}
+
+    def path_for(self, key):
+        return os.path.join(self.directory, str(key) + ".json")
+
+    @property
+    def ledger_path(self):
+        return os.path.join(self.directory, LEDGER_NAME)
+
+    def get(self, key):
+        """取缓存条目（没有 ⇒ None）。"""
+        try:
+            with open(self.path_for(key), encoding="utf-8") as fh:
+                record = json.load(fh)
+        except (OSError, ValueError):
+            self.counters["misses"] += 1
+            return None
+        self.counters["hits"] += 1
+        return record
+
+    def put(self, key, record):
+        """写缓存条目。"""
+        os.makedirs(self.directory, exist_ok=True)
+        with open(self.path_for(key), "w", encoding="utf-8") as fh:
+            json.dump(record, fh, ensure_ascii=False, sort_keys=True)
+        self.counters["writes"] += 1
+
+    def record(self, event, **fields):
+        """写台账（留痕）。写不进去只计数，不打断判定。"""
+        row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               "event": str(event)}
+        row.update(fields)
+        try:
+            os.makedirs(self.directory, exist_ok=True)
+            with open(self.ledger_path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row, ensure_ascii=False,
+                                    sort_keys=True) + "\n")
+        except OSError:
+            self.counters["ledger_errors"] += 1
+
+
+def _unavailable(reason):
+    """官方判定不可得（取不到/判不出）→ unknown 判定字典。"""
+    decision = _decision(STATUS_UNKNOWN, str(reason),
+                         {"act_repeal_notes": 0, "raw_marker_hits": 0,
+                          "paragraph_markers": {}, "samples": []})
+    decision["source"] = "it:normattiva_akn_unavailable"
+    decision["origin"] = "none"
+    return decision
+
+
+def _decision_from_record(record):
+    """缓存条目 → 判定（用存下来的 AKN 字节**重新判定**）。"""
+    raw = b""
+    try:
+        raw = base64.b64decode(record.get("akn_bytes_b64") or "")
+    except Exception:      # noqa: BLE001 —— 坏缓存不该打断判定
+        raw = b""
+    if raw:
+        decision = official_status(raw, compact_iso(record.get("data_vigenza")))
+    else:
+        decision = _decision(str(record.get("status") or STATUS_UNKNOWN),
+                             str(record.get("reason") or "缓存条目没有正文"),
+                             record.get("evidence") or {})
+        decision["source"] = status_source_for(
+            decision, compact_iso(record.get("data_vigenza")))
+    decision["origin"] = "cache"
+    decision["akn_sha256"] = record.get("akn_sha256") or ""
+    return decision
+
+
+class OfficialStatusResolver:
+    """默认官方通道解析器：缓存 → 实发（礼貌）→ 判定。
+
+    * `live=False`（默认）：不打官方站，也不落盘 ⇒ 零副作用、可复现；
+    * `live=True`：先查缓存（命中不发请求），没有才实发（间隔 ≥2 秒、
+      429/403/5xx 分钟级退避、自报 UA、robots 禁路径不碰）；
+    * 实发成功即写缓存 ＋ 台账（命中几次、实发几次都有数）。
+    """
+
+    def __init__(self, cache=None, client=None, live=None):
+        self.cache = cache if cache is not None else OfficialStatusCache()
+        self.client = client if client is not None else NormattivaClient()
+        self.live = live_allowed() if live is None else bool(live)
+        self.counters = {"hits": 0, "misses": 0, "sends": 0, "failures": 0}
+
+    def status_for(self, codice_redaz, data_gu, data_vigenza):
+        """某法件在某生效日的官方判定 → 判定字典。"""
+        key = cache_key(codice_redaz, data_gu, data_vigenza)
+        if not self.live:
+            return _unavailable(
+                "官方通道未授权实发（设 %s=1 开启；本轮不发任何请求）" % ENV_LIVE)
+        record = self.cache.get(key)
+        if record:
+            self.counters["hits"] += 1
+            self.cache.record("hit", key=key, status=record.get("status"))
+            return _decision_from_record(record)
+        self.counters["misses"] += 1
+        self.cache.record("miss", key=key)
+        try:
+            url = self.client.eli_url(codice_redaz, data_gu, data_vigenza)
+        except Exception:      # noqa: BLE001 —— URL 拼不出来也不该崩
+            url = ""
+        self.cache.record("send", key=key, url=url)
+        try:
+            url, raw = self.client.fetch_akn(codice_redaz, data_gu,
+                                             data_vigenza)
+        except Exception as exc:      # noqa: BLE001 —— 任何失败都落 unknown
+            self.counters["failures"] += 1
+            self.cache.record("send_failed", key=key, note=str(exc)[:200])
+            return _unavailable("官方通道不可达：%s" % str(exc)[:160])
+        self.counters["sends"] += 1
+        digest = hashlib.sha256(raw).hexdigest()
+        self.cache.record("send_ok", key=key, bytes=len(raw),
+                          sha16=digest[:16])
+        decision = official_status(raw, compact_iso(data_vigenza))
+        decision["origin"] = "live"
+        decision["akn_sha256"] = digest
+        self.cache.put(key, {
+            "key": key,
+            "codice_redaz": str(codice_redaz or ""),
+            "data_gu": str(data_gu or ""),
+            "data_vigenza": str(data_vigenza or ""),
+            "status": decision.get("status"),
+            "reason": decision.get("reason"),
+            "evidence": decision.get("evidence"),
+            "akn_sha256": digest,
+            "akn_bytes_b64": base64.b64encode(raw).decode("ascii"),
+            "fetched_at": datetime.now(timezone.utc).isoformat(
+                timespec="seconds"),
+            "url": url,
+        })
+        return decision
+
+
+_DEFAULT_RESOLVER = None
+
+
+def default_resolver():
+    """包内默认解析器（惰性单例）——调用方**不用**自己注入。"""
+    global _DEFAULT_RESOLVER
+    if _DEFAULT_RESOLVER is None:
+        _DEFAULT_RESOLVER = OfficialStatusResolver()
+    return _DEFAULT_RESOLVER
+
+
+def set_default_resolver(resolver):
+    """换掉默认解析器（测试用；生产不调用）。"""
+    global _DEFAULT_RESOLVER
+    _DEFAULT_RESOLVER = resolver
+    return resolver
+
+
+def reset_default_resolver():
+    """恢复默认解析器（测试收尾用）。"""
+    global _DEFAULT_RESOLVER
+    _DEFAULT_RESOLVER = None
+
+
+def status_at_reference(decision, artifact_asof, reference_date):
+    """把「A 日那版合并版本的判定」推到参考日 R（废止是单调的，只往一个方向推）。
+
+    * 整件说**在效**（A 日）⇒ R ≤ A 时 R 日也在效（法件在 A 日还在效 ⇒ 在此
+      之前没被废止；废止后不会复活）；
+    * 整件说**已废止**（A 日）⇒ R ≥ A 时 R 日已废止；R < A 时**废止日未知**
+      ⇒ 判不出（unknown），**不猜**。
+
+    返回 (status, reason)。
+    """
+    asof = str(artifact_asof or "").strip()
+    ref = str(reference_date or "").strip()
+    status = str((decision or {}).get("status") or "").strip()
+    if not ref or not asof or ref == asof:
+        return status, "判定直接适用（参考日＝该版生效日 %s）" % (asof or "—")
+    if ref < asof:
+        if status == STATUS_IN_FORCE:
+            return (STATUS_IN_FORCE,
+                    "该版（%s）说在效 ⇒ 参考日 %s 也在效（废止单调）"
+                    % (asof, ref))
+        if status == STATUS_REPEALED:
+            return (STATUS_UNKNOWN,
+                    "该版（%s）说已废止，但参考日 %s 更早 ⇒ 废止日未知，判不出"
+                    % (asof, ref))
+        return (STATUS_UNKNOWN, "该版（%s）判不出，参考日 %s 判不出"
+                % (asof, ref))
+    # ref > asof：这版答不了参考日
+    return (STATUS_UNKNOWN,
+            "该版（%s）答不了参考日 %s ⇒ 要按参考日重新取官方合并版本"
+            % (asof, ref))
+
+
+def resolve_status(local_akn=None, local_asof="", reference_date="",
+                   codice_redaz="", data_gu="", data_vigenza="", resolver=None):
+    """官方判定主链：本地钉住的官方整件 → 官方通道（缓存→实发）→ unknown。
+
+    返回判定字典（`status`/`source`/`reason`/`evidence`/`origin`）。
+    降级只落 unknown，**绝不**退回「按抓件日推」的弱口径。
+    """
+    asof = str(local_asof or "").strip()
+    ref = str(reference_date or "").strip()
+    channel = resolver if resolver is not None else default_resolver()
+    if local_akn:
+        judgment = official_status(local_akn, asof)
+        if not ref or ref == asof:
+            judgment["origin"] = "local"
+            return judgment
+        status, reason = status_at_reference(judgment, asof, ref)
+        if status in (STATUS_IN_FORCE, STATUS_REPEALED):
+            out = _decision(status, reason, judgment.get("evidence"))
+            out["origin"] = "local"
+            out["source"] = status_source_for(out, ref)
+            return out
+        # 本地这版答不了参考日 ⇒ 走官方通道（查参考日生效的那一版）
+    compact = (ref or str(data_vigenza or "")).replace("-", "").strip()
+    if not compact:
+        return _unavailable("没有可用的取件日期（参考日与取件参数皆空）")
+    try:
+        decision = channel.status_for(codice_redaz, data_gu, compact)
+    except Exception as exc:      # noqa: BLE001 —— 任何失败都落 unknown
+        return _unavailable("官方通道不可达：%s" % str(exc)[:160])
+    if not isinstance(decision, dict):
+        return _unavailable("官方通道没有给出判定")
+    status = str(decision.get("status") or "").strip()
+    if status not in (STATUS_IN_FORCE, STATUS_REPEALED, STATUS_UNKNOWN):
+        return _unavailable("官方通道没有给出可用的判定")
+    out = dict(decision)
+    if status == STATUS_UNKNOWN and local_akn and ref and ref != asof:
+        # 本地这版答不了参考日、官方通道也没答 ⇒ 版本差（不是"没标废止"）
+        out["source"] = "it:normattiva_akn_version_gap@%s" % ref
+    out.setdefault("source", status_source_for(out, ref))
+    return out
+

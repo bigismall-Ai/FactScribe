@@ -186,8 +186,12 @@ class PlantedOverlap(TextReuseFixture):
         b = self.side("B", {"sub/dir/b1.md": "# B\n\n" + PLANTED + ".\n"})
         result = textreuse.scan(a, b)
         self.assertEqual(result.exit_code, 1)
-        self.assertEqual(result.segments[0].a_file, "deep/nest/a1.md")
-        self.assertEqual(result.segments[0].b_file, "sub/dir/b1.md")
+        # 相对路径按**本平台的分隔符**比（Windows 上是反斜杠）：产品给的是
+        # `str(path.relative_to(root))`，那是本机的形状，不是 POSIX 的形状。
+        self.assertEqual(result.segments[0].a_file,
+                         str(Path("deep", "nest", "a1.md")))
+        self.assertEqual(result.segments[0].b_file,
+                         str(Path("sub", "dir", "b1.md")))
 
 
 # --------------------------------------------------------------------------

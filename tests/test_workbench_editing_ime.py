@@ -40,6 +40,13 @@ CHROME_CANDIDATES = [
     "/usr/bin/google-chrome",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
+    # Windows：Chrome 装在 Program Files（或 x86），也有装进用户目录的。
+    # 候选表里原来只有 POSIX 形状——Windows 上就算装了 Chrome 也找不到，
+    # 于是那一跑静默跳过。
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google", "Chrome",
+                 "Application", "chrome.exe"),
 ]
 
 

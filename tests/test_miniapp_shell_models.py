@@ -133,7 +133,8 @@ class ShellModelRuntimeTests(unittest.TestCase):
         self.assertNotIn("apiKey", listed["models"][0])
         store = self.step("store")
         self.assertTrue(store["exists"])
-        self.assertEqual("600", store["mode"])
+        # node 那边报的是 POSIX 权限位；Windows 上没有这回事，一律 666。
+        self.assertEqual("666" if os.name == "nt" else "600", store["mode"])
         self.assertFalse(store["inPaperRoot"], "凭据不该落进论文目录")
 
     def test_engine_kind_selection_goes_to_the_engine_not_the_agent(self):

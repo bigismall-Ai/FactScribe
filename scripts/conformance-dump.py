@@ -132,8 +132,15 @@ def build_payload(root: Path) -> dict:
     }
 
 
-def render(payload: dict) -> str:
-    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+def render(payload: dict) -> bytes:
+    """投影成**字节**：UTF-8 + LF。
+
+    口径不依赖平台：文本模式的 stdout 在 Windows 上会把换行写成 CRLF，
+    编码还是控制台那一份（中文 Windows 是 cp936）——而这份投影是
+    逐字节比对的产物（tests/conformance/project.json 逐字节锁），
+    一个字节的差都不行，所以这里直接给字节。
+    """
+    return (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
 def main(argv: list[str]) -> int:
@@ -149,7 +156,13 @@ def main(argv: list[str]) -> int:
     except ConfigError as exc:
         print("投影失败：%s" % exc, file=sys.stderr)
         return 2
-    sys.stdout.write(render(payload))
+    out = render(payload)
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is None:            # stdout 被换成 StringIO 之类：退回文本模式
+        sys.stdout.write(out.decode("utf-8"))
+        return 0
+    buffer.write(out)
+    buffer.flush()
     return 0
 
 

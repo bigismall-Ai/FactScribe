@@ -111,12 +111,23 @@ def run_json(args):
     return p.returncode, json.loads(p.stdout)
 
 
+def _echo_build_cmd(text: str) -> str:
+    """「配置里给了 build 命令就照跑」——命令得是本平台 shell 真跑得起来的形状。
+
+    POSIX：sh -c；Windows：subprocess 的 shell=True 就是 cmd.exe，用它的
+    重定向写法。测的是「照跑」这条路径，不是「这台机器上装了 sh」。
+    """
+    if os.name == "nt":
+        return "echo %s > out.txt" % text
+    return "sh -c 'echo %s > out.txt'" % text
+
+
 class TestShellBuildUnchanged(unittest.TestCase):
     def test_shell_build_path_unchanged(self):
         """project.build 非空：照旧跑 shell，不走自动路径。"""
         with tempfile.TemporaryDirectory() as tmp:
             engine = write_engine(Path(tmp) / "bin", "always_fail")
-            root = make_project(tmp, build="sh -c 'echo built > out.txt'")
+            root = make_project(tmp, build=_echo_build_cmd("built"))
             code, data = run_json(["build", str(root), "--json",
                                    "--engine", str(engine)])
             self.assertEqual(code, 0, data)
@@ -134,7 +145,7 @@ class TestShellBuildUnchanged(unittest.TestCase):
     def test_shell_path_ignores_missing_engine(self):
         """非空 build 不碰引擎：引擎不存在也不影响原行为。"""
         with tempfile.TemporaryDirectory() as tmp:
-            root = make_project(tmp, build="sh -c 'echo ok > out.txt'")
+            root = make_project(tmp, build=_echo_build_cmd("ok"))
             code, _data = run_json(["build", str(root), "--json",
                                     "--engine", "/nonexistent/tectonic"])
             self.assertEqual(code, 0)

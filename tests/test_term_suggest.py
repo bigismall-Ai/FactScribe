@@ -41,6 +41,15 @@ from factscribe.terms import parse_glossary  # noqa: E402
 
 EMPTY_GLOSSARY = ("canonical\taliases(en)\taliases(cn)\tcategory\tblocked(cn)\n")
 
+
+def _toml_escape(value) -> str:
+    """TOML 基本字符串（带引号）：JSON 的转义集是 TOML 基本串的子集。
+
+    Windows 路径里的反斜杠不转义就不是合法 TOML——配置直接解析失败
+    （exit 2），那跟被测的判据没关系。产品的 factscribe/report.py 也这么写。
+    """
+    return json.dumps(str(value), ensure_ascii=False)
+
 ZH_CORPUS = {
     "a.md": """# 第一节
 
@@ -347,7 +356,8 @@ class TestTermsAdd(CorpusCase):
         add_from_tsv(self._candidates(), ["剂量反应曲线"],
                      glossary_path=glossary)
         rules = self.root / "style-rules.toml"
-        rules.write_text('term_glossary = "%s"\n' % glossary, encoding="utf-8")
+        rules.write_text('term_glossary = %s\n' % _toml_escape(glossary),
+                         encoding="utf-8")
         doc = self.root / "doc.md"
         doc.write_text("# 甲\n\n剂量反应曲线是核心指标。\n", encoding="utf-8")
         proc = run_cli(self.root, "style", "--doc", "doc.md",

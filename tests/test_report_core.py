@@ -324,7 +324,9 @@ class TestLockAndTamper(unittest.TestCase):
         self.assertTrue(lock["probe_results"])
         lock_path = self.ws.root / "reports" / "batch23-swb16.lock.json"
         self.assertTrue(lock_path.exists())
-        self.assertEqual(0o600, lock_path.stat().st_mode & 0o777)
+        # Windows 没有 POSIX 权限位：期望值按平台取（同 test_report_cli）。
+        expected = 0o666 if os.name == "nt" else 0o600
+        self.assertEqual(expected, lock_path.stat().st_mode & 0o777)
 
     def test_tampered_raw_is_reported(self):
         lock_report(self.ws.root, self.ws.report_path)

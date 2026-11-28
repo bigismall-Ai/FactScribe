@@ -129,7 +129,8 @@ class NoOpenCallSiteTests(unittest.TestCase):
             text = path.read_text(encoding="utf-8", errors="replace")
             if '["open"' in text:
                 hits.append(str(path.relative_to(ROOT)))
-        self.assertEqual(hits, ["factscribe/workbench/actions.py"])
+        # 相对路径按本平台的形状比（Windows 上分隔符是反斜杠）。
+        self.assertEqual(hits, [str(Path("factscribe", "workbench", "actions.py"))])
 
     def test_server_startup_path_never_opens(self):
         """建服务本身不碰 open_project_dir（只有动作端点会调）。"""

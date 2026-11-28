@@ -6,6 +6,7 @@
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -19,6 +20,16 @@ sys.path.insert(0, str(ROOT))
 import factscribe  # noqa: E402
 
 CLI_ROOTS = str(ROOT)
+
+
+def _toml_escape(value) -> str:
+    """TOML 基本字符串（带引号）：JSON 的转义集是 TOML 基本串的子集。
+
+    Windows 路径里的反斜杠不转义就不是合法 TOML——配置直接解析失败
+    （exit 2），那跟被测的判据没关系。产品的 factscribe/report.py 也这么写。
+    """
+    return json.dumps(str(value), ensure_ascii=False)
+
 
 BIB_OK = """@inproceedings{chen2023,
   title = {A Paper},
@@ -243,7 +254,9 @@ class TestBadSourcePathWording(unittest.TestCase):
         return msgs[0]
 
     def test_absolute_path_message_has_no_duplicate(self):
-        code, data = self._audit_with_source("/etc/hosts")
+        # 绝对路径按**本平台**给：Windows 上 "/etc/hosts" 只是带根的相对路径
+        # （is_absolute() 为假），会落到「越出 source_root」那条分支去。
+        code, data = self._audit_with_source(os.path.abspath("/etc/hosts"))
         msg = self._message(data)
         self.assertEqual(msg.count("绝对路径"), 1, msg)
         self.assertNotIn("绝对路径/绝对路径", msg)
@@ -540,7 +553,11 @@ class TestMatrix(unittest.TestCase):
 class TestBuild(unittest.TestCase):
     def test_build_runs_command(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = make_project(tmp, build="sh -c 'echo built > out.txt'")
+            # 「配置里给了 build 命令就照跑」——命令得是本平台 shell 真跑得起来
+            # 的形状：POSIX 是 sh -c；Windows 上 shell=True 就是 cmd.exe。
+            build_cmd = ("echo built > out.txt" if os.name == "nt"
+                         else "sh -c 'echo built > out.txt'")
+            root = make_project(tmp, build=build_cmd)
             code, data = run_json(["build", str(root), "--json"])
             self.assertEqual(code, 0, data)
             self.assertTrue((root / "out.txt").is_file())
@@ -993,7 +1010,7 @@ confidence = "high"
                 link.symlink_to(src)
         (root / "factscribe.toml").write_text(
             '[project]\ntitle = "t"\nsections = "sections/*.tex"\nfacts = "facts/*.toml"\n'
-            'bib = "refs.bib"\nbuild = ""\nsource_root = "%s"\n' % base,
+            'bib = "refs.bib"\nbuild = ""\nsource_root = %s\n' % _toml_escape(base),
             encoding="utf-8")
         _write_manifest(root, {"data/raw.md": digest})
         return root

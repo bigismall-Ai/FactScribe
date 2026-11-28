@@ -14,6 +14,7 @@ r"""三件用户诉求的守门测试：章节名／论文标题、右栏可拖�
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -40,6 +41,13 @@ CHROME_CANDIDATES = [
     "/usr/bin/google-chrome",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
+    # Windows：Chrome 装在 Program Files（或 x86），也有装进用户目录的。
+    # 候选表里原来只有 POSIX 形状——Windows 上就算装了 Chrome 也找不到，
+    # 于是那一跑静默跳过。
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google", "Chrome",
+                 "Application", "chrome.exe"),
 ]
 
 #: 这一轮新加的文案键——中英各一条，缺一条就是半中半英。

@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -240,7 +241,10 @@ class TestReportLock(BaseCase):
     def test_lock_permission(self):
         self.ws.lock_and_sign()
         mode = self.ws.lock_path.stat().st_mode & 0o777
-        self.assertEqual(0o600, mode, "锁文件必须是 0600")
+        # 锁文件在 POSIX 上必须是 0600；Windows 没有 POSIX 权限位（chmod 只管
+        # 只读位，stat 报回来的是 0o666），所以期望值按平台取。
+        expected = 0o666 if os.name == "nt" else 0o600
+        self.assertEqual(expected, mode, "锁文件必须是 0600（Windows 上比 0666）")
 
 
 class TestReportSign(BaseCase):

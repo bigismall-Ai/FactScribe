@@ -73,7 +73,9 @@ class ConfigPathTest(unittest.TestCase):
     def test_absolute_sections_is_a_config_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = new_project(Path(tmp))
-            set_key(project, "sections", "/tmp/*.tex")
+            # 绝对路径要按**本平台**给：Windows 上 "/tmp/*.tex" 只是带根的
+            # 相对路径（is_absolute() 为假），产品会落到另一条报错分支。
+            set_key(project, "sections", os.path.abspath("/tmp/*.tex"))
             proc = run("audit", str(project))
             self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
             self.assertIn("sections", proc.stderr)

@@ -128,7 +128,9 @@ class LedgerTargetTests(unittest.TestCase):
                          "LEDGER_NOT_IN_GLOB_DIR")
 
     def test_absolute_and_parent_paths_are_refused(self):
-        for ledger in ("/tmp/evil.toml", "../evil.toml"):
+        # 绝对路径按**本平台**给：Windows 上 "/tmp/evil.toml" 只是带根的
+        # 相对路径（is_absolute() 为假），会落到「不在 glob 里」那条分支。
+        for ledger in (os.path.abspath("/tmp/evil.toml"), "../evil.toml"):
             with self.assertRaises(ConfigError) as ctx:
                 prepare_fact(self.disk, fid="Z1", claim="c", value="10/16",
                              source="results/r.md", ledger=ledger)

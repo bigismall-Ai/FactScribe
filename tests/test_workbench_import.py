@@ -30,6 +30,16 @@ from factscribe.workbench.server import create_server
 REPO = Path(__file__).resolve().parents[1]
 SAMPLES = [REPO / "examples" / "minimal", REPO / "fixtures" / "legal-demo"]
 
+
+def _toml_escape(value) -> str:
+    """TOML 基本字符串（带引号）：JSON 的转义集是 TOML 基本串的子集。
+
+    Windows 路径里的反斜杠不转义就不是合法 TOML——配置直接解析失败
+    （exit 2），那跟被测的判据没关系。产品的 factscribe/report.py 也这么写。
+    """
+    return json.dumps(str(value), ensure_ascii=False)
+
+
 REPORT_TOML = """\
 [[metric]]
 id = "blind_pairs"
@@ -216,7 +226,8 @@ class TestReportImportFlow(_ServerCase):
         self.assertIn("status = \"待核对\"", text)
         self.assertIn("[fact.provenance]", text)
         self.assertIn(parsed["sha256"], text)
-        self.assertIn(str(report), text)
+        # 草稿里记的是**转义后**的 TOML 路径（Windows 路径的反斜杠要转义）
+        self.assertIn(_toml_escape(str(report)), text)
         self.assertEqual(text.count("[[fact]]"), 3)
 
         # 活账本零改动

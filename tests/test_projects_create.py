@@ -26,6 +26,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+def _toml_escape(value) -> str:
+    """TOML 基本字符串（带引号）：JSON 的转义集是 TOML 基本串的子集。
+
+    Windows 路径里的反斜杠不转义就不是合法 TOML——配置直接解析失败
+    （exit 2），那跟被测的判据没关系。产品的 factscribe/report.py 也这么写。
+    """
+    return json.dumps(str(value), ensure_ascii=False)
+
 from factscribe.config import load_config  # noqa: E402
 from factscribe.serve import create_server  # noqa: E402
 
@@ -139,7 +147,8 @@ class ProjectsCreateTest(unittest.TestCase):
         text = (root / "factscribe.toml").read_text(encoding="utf-8")
         self.assertIn('description = "一句话简介：送达证据，而非规则。"', text)
         self.assertIn('build = "tectonic -X compile main.tex"', text)
-        self.assertIn('source_root = "%s"' % self.work, text)
+        # TOML 基本字符串：Windows 路径的反斜杠要转义（产品写出来就是转义后的）
+        self.assertIn('source_root = %s' % _toml_escape(self.work), text)
         self.assertIn('root_tex = "main.tex"', text)
         self.assertIn('output = "main.pdf"', text)
         # 骨架里原有的键要保住

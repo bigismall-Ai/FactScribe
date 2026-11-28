@@ -244,7 +244,43 @@ class FetchError(RuntimeError):
     """某个源整体失败（如实报备用）。"""
 
 
+_STDIO_GUARDED = False
+
+
+def _safe_stdio():
+    """把 stdout/stderr 装上**安全降级**（只换错误处理器，不换编码）。
+
+    为什么要有：中文 Windows 的控制台编码是 cp936（GBK），而采集日志里
+    会带官方件原样取来的字符——不换行空格（U+00A0）、各类引号、破折号
+    这些 cp936 编不出来的字符一进 print() 就是 UnicodeEncodeError，
+    **整个采集进程退成异常路径**（退出码不是它本来的判定码）。
+
+    只换错误处理器：流的编码是环境的事（中文 Windows 上就是 cp936），
+    我们不替用户改；改的只是「编不出来时怎么办」——编不出来的那一个
+    字符替成 '?'，其余照旧。与同仓 factscribe_legal/console.py 的
+    safe_stdio() 同一口径。
+
+    本文件是**单文件可拷走**的纯标准库工具（只有 fr-case 路径才 import
+    同仓包），所以这里自带一份实现，不去 import 那个包。
+    """
+    global _STDIO_GUARDED
+    if _STDIO_GUARDED:
+        return
+    _STDIO_GUARDED = True
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(errors="replace")
+        except (ValueError, OSError, LookupError):
+            pass
+
+
 def log(msg):
+    # 第一次打日志时就把降级装上：走 log() 的每条路径（不论是 main()
+    # 还是被测试直接调用）都受保护。
+    _safe_stdio()
     print(msg, flush=True)
 
 

@@ -89,9 +89,14 @@ def _expand(argv, pkg_root):
 
 
 def _run(argv, cwd, pkg_root, tmp, repo):
-    env = dict(os.environ, PYTHONPATH=pkg_root)
+    # 子进程的 stdout 编码**钉死成 UTF-8**（与仓根 tests/test_prescription.py
+    # 同一口径）：Windows 上默认是控制台那一份（中文 Windows 是 cp936），
+    # 于是同一条命令的输出在两个平台解码成不同的文本——「逐字未动」这条
+    # 就没法比。钉死之后两端口径同一。
+    env = dict(os.environ, PYTHONPATH=pkg_root, PYTHONIOENCODING="utf-8")
     proc = subprocess.run([sys.executable, "-m", "factscribe_legal", *argv],
-                          cwd=cwd, env=env, capture_output=True, text=True)
+                          cwd=cwd, env=env, capture_output=True, text=True,
+                          encoding="utf-8")
     stderr = _norm(proc.stderr, tmp, repo)
     if "Traceback (most recent call last)" in stderr:
         # 堆栈里的行号会随无关改动漂移 ⇒ 只记「有堆栈」这一事实。

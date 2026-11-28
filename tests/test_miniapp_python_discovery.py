@@ -20,6 +20,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -54,6 +55,10 @@ class DiscoveryResultTests(unittest.TestCase):
         result_path = Path(cls.tmp) / "result.json"
         env = dict(os.environ)
         env["FS_RESULT_PATH"] = str(result_path)
+        # 要探的「真解释器」= 跑这份测试的解释器本身（保证是真 Python）。
+        # 不点名的话，Windows 上机器里往往只剩 Microsoft Store 的占位别名
+        # （python3 退出 9009），那条前提在真机上不成立。
+        env["FS_REAL_PYTHON"] = sys.executable
         proc = subprocess.run(
             ["node", str(DRIVER)], capture_output=True, text=True, timeout=300, env=env,
         )
@@ -168,7 +173,7 @@ class ProbeClassificationTests(DiscoveryResultTests):
         self.assertEqual(probe["version"], "3.9")
 
     def test_probe_works_on_real_interpreter(self):
-        """探针脚本对真 Python 也有效（本机的 python3）。"""
+        """探针脚本对真 Python 也有效（跑这份测试的解释器本身）。"""
         probe = self.result["realProbe"]
         self.assertIn(probe["status"], ("ready", "old"))
         self.assertIsNotNone(probe.get("version"))

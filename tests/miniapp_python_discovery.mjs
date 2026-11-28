@@ -132,7 +132,19 @@ try {
   // 真解释器的名字按平台来：POSIX 是 python3；Windows 上可能叫 python，
   // 也可能只剩 Store 占位别名（退出 9009）——逐个探，取第一个真读得出
   // 版本号的那个。
-  const realCommands = IS_WIN ? ['python', 'py', 'python3'] : ['python3', 'python'];
+  //
+  // 但「机器上一定有一个可用的 python3/python/py」不是恒真前提：Windows 上
+  // 常常只有 Microsoft Store 的占位别名（python3 退出 9009），谁都探不成
+  // ready/old——探针判 broken 是**对的**（见上面的 broken 用例），红的是这
+  // 条前提。所以先探调用方点名的解释器（测试把它设成跑测试的这个真解释器；
+  // FS_PYTHON 是产品自己支持的环境变量覆盖口），再退回按名字找。
+  const realCommands = [];
+  for (const explicit of [process.env.FS_REAL_PYTHON, process.env.FS_PYTHON]) {
+    if (explicit && realCommands.indexOf(explicit) === -1) realCommands.push(explicit);
+  }
+  for (const name of (IS_WIN ? ['python', 'py', 'python3'] : ['python3', 'python'])) {
+    if (realCommands.indexOf(name) === -1) realCommands.push(name);
+  }
   let realProbe = null;
   for (const command of realCommands) {
     const probe = await probePythonCandidate({ command, args: [], kind: 'name' });

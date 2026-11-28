@@ -135,7 +135,24 @@ def render(rows, source: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _safe_stdio() -> None:
+    """非 UTF-8 控制台上不许因为一句人话把命令搞崩。
+
+    与 factscribe/console.py 同一口径：**降级的是字符，不是命令的判定**——
+    编不出来的字符换成问号，命令照常跑完、退出码照旧。
+
+    这里自己实现而不 import factscribe：这个脚本要能单独拷走用
+    （与 examples/method-workflows/draft-facts.py 同款）。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main(argv=None) -> int:
+    _safe_stdio()
     parser = argparse.ArgumentParser(description="导入 sia-harness 词册为术语表")
     parser.add_argument("--source", default=str(DEFAULT_SOURCE),
                         help="词册目录（默认 %(default)s）")

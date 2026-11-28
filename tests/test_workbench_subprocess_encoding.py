@@ -82,7 +82,8 @@ class RerunChildEncodingTests(unittest.TestCase):
         # 落在解析后就是原样的目录下（macOS 的 /var → /private/var 是软链，
         # 项目根的两种拼法会让别的模块的相对路径算不出来）。
         self._tmp = tempfile.TemporaryDirectory(
-            prefix="fs-wb-enc-", dir=str(Path(tempfile.gettempdir()).resolve()))
+            prefix="fs-wb-enc-",
+            dir=str(Path(tempfile.gettempdir()).resolve()))
         self.disk = Path(self._tmp.name) / "paper"
         shutil.copytree(MINIMAL, self.disk)
 

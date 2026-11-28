@@ -651,7 +651,14 @@ def rerun(disk: Path, timeout: float = RERUN_TIMEOUT) -> dict:
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join(
         [str(REPO_ROOT)] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
-    env.setdefault("PYTHONIOENCODING", "utf-8")
+    # 子进程的 stdout 通道一律 UTF-8（下面两行按 utf-8 解它，两边必须同口径）。
+    #
+    # 这里是**显式赋值**而不是 setdefault：setdefault 的语义是「没有才设」，
+    # 父进程已经是 cp1252（en-US 控制台）时它不生效，子进程就按 cp1252 吐
+    # 中文——编不出来的字变成 '?'，em-dash 变成 0x97——父进程按 utf-8 解 →
+    # 载荷里的中文被污染成「?? 47.3 ????? fact.value」（真机 cp1252 档实测）。
+    # 与仓内既有口径同款（PR #69 那轮把测试侧的 setdefault 全改成显式赋值）。
+    env["PYTHONIOENCODING"] = "utf-8"
     try:
         proc = subprocess.run(cmd, cwd=str(REPO_ROOT), env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,

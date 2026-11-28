@@ -4,9 +4,11 @@
 六种形状里，只有法国法条和 CCNL 能直接回答「这条现在有效吗」，其余四形状
 要么只能间接推、要么根本不适用。
 
-统一层只定**三态**：`in_force`（在效）／`repealed`（已失效）／`unknown`（未知）。
-三态之外一律填 `—`（不适用），与收据缺省口径一致
-（`factscribe_legal/fr_case_verify.py:303`）。
+统一层只定**三态**：`in_force`（在效）／`repealed`（已失效）／`unknown`（未知）——
+**枚举名固定，就这三个**（不写 `not_in_force`；「不在效」按情形落 `repealed` 或 `unknown`）。
+三态之外一律填 `—`（不适用），与共用件层的收据缺省口径一致
+（`factscribe_legal/receipts.py:34` 的 `MISSING = "—"`；
+`receipts.py:96-100` 的 `build_receipt` 里 `span`/`face`/`how` 取不到即填该标记）。
 
 **统一层的判定只有一个输入**：参考日 `reference_date`。参考日缺失即无法判时点，
 这是既有闸的 fail-closed 口径（`factscribe_legal/checks_adapter.py:151-159`，
@@ -19,8 +21,8 @@
 | 形状 | 源侧用什么表达「有效」 | 机制 | 映射到三态的规则 | 取不到时填什么 |
 |---|---|---|---|---|
 | 法国法条 | `DATE_DEBUT` + `DATE_FIN` 区间（**不看 ETAT**） | 区间与参考日比 | `date_debut <= ref < date_fin` ⇒ `in_force`；`date_fin <= ref` ⇒ `repealed`；`date_debut > ref` ⇒ `unknown`（未来才生效，尚未在效） | 两字段皆空 ⇒ `unknown`＋`effective_from`/`effective_to` 填 `—` |
-| 中国法规 | `SXX` 状态标志 | 单值枚举 | `3`⇒`in_force`；`1`⇒`repealed`；`2`⇒`in_force`（见 §2.2 争议）；`4`⇒`unknown`；其余/缺失⇒`unknown` | `SXX` 缺失 ⇒ `unknown`；失效日不可得 ⇒ `effective_to` 填 `—` |
-| 西班牙法条 | `fecha_vigencia`（生效日）＋ `estado_consolidacion` | 日期比 + 合并状态 | `fecha_vigencia <= ref` ⇒ `in_force`；`fecha_vigencia > ref` ⇒ `unknown`；`estado_consolidacion` 为废止类值 ⇒ `repealed` | 两个源字段皆无 ⇒ `unknown`；`effective_to` 恒填 `—`（合并文本无终止日） |
+| 中国法规 | `SXX` 状态标志 | 单值枚举 | `3`⇒`in_force`；`1`（已废止）⇒`repealed`；`2`（已修改）⇒`unknown`；`4`（未生效）⇒`unknown`（**已定**，见 §2.2）；其余/缺失⇒`unknown` | `SXX` 缺失 ⇒ `unknown`；失效日不可得 ⇒ `effective_to` 填 `—` |
+| 西班牙法条 | 官方整件 `official/act.xml` 的三个效力标志 `estatus_derogacion`／`estatus_anulacion`／`vigencia_agotada`（**不用 `estado_consolidacion`**，已定见 §2.3）＋ `fecha_vigencia`（生效日） | 标志位 + 日期比 | 任一标志为 `S` ⇒ `repealed`；全 `N` 且 `fecha_vigencia <= ref` ⇒ `in_force`；全 `N` 且 `fecha_vigencia > ref` ⇒ `unknown`；判不出 ⇒ `unknown` | `fecha_vigencia` 缺失 ⇒ `unknown`；`effective_to` 恒填 `—`（合并文本无终止日） |
 | 意大利法条 | **国家官方法律数据库的合并版本**里的 act 级废止标记（`PROVVEDIMENTO ABROGATO`） | 官方合并版本自证 | 合并版本带 act 级废止标记 ⇒ `repealed`；无该标记 ⇒ `in_force`；段落级标记（`ARTICOLO`／`COMMA`／`LETTERA`／`PERIODO ABROGATO`）**不算**整部法废止 | 官方取不到／判不出 ⇒ `unknown`（不猜） |
 | 意大利判例 | 不适用 | 无 | 三态**不适用** ⇒ `—` | 一律 `—` |
 | 法国判例 | 不适用 | 无 | 三态**不适用** ⇒ `—` | 一律 `—` |
@@ -53,21 +55,44 @@
   ⇒ 本地这 3 张卡全是在效条文；`date_fin` 真实到期的条文**根本没进库**。
   统一层的 `repealed` 态在法国侧**当前无法被语料实证**，除非走 bulk 全量包。
 
-### 2.2 中国法规：状态标志制，SXX=2 是争议点
+### 2.2 中国法规：状态标志制（**口径已定 2026-11-28**）
 
 - 源字段：`corpus/cn/cards/中华人民共和国劳动合同法_2c909f.cn.card.txt:5`（`SXX: 3`）。
 - 枚举含义在 `factscribe_legal/cn_verify.py:91-93` 写死：**1 废止 / 2 修改 / 3 有效 / 4 未生效**。
 - 现行闸判据：`cn_verify.py:89-93`，`sxx != 3` ⇒ 红牌 `CN_PROV_NOT_IN_FORCE`。
 - 取代表偏好：`factscribe_legal/cn_corpus.py:56-63`（`_prefer`），
   优先级 `{3:3, 2:2, 4:1, 1:0}`＝现行有效 > 已修改 > 未生效 > 废止，同级比 `gbrq` 新旧。
-- **争议点**：`sxx=2`（修改）时，现行闸判**红**（不是 3 就红）；但 `_prefer` 又把 2 排在 4 和 1 之上
-  ＝「已修改」仍被当作可用版本。统一三态该落哪一态？
-  - 建议：`2` ⇒ `in_force`（该版本仍在用），并另设国别专属标记 `amended=true`。
-  - 代价：这会让统一层的 `in_force` 比现行闸的「在效」宽松 ⇒ 需要在 adapter 里显式记这条差异，
-    否则红线语义被悄悄放宽。**这是本轮唯一一个需要拍板的语义分歧。**
+
+**已定口径（2026-11-28 用户拍板）**——`sxx` 的 status 判定规则：
+
+| `sxx` | 含义 | 有效无效 | 三态落法 |
+|---|---|---|---|
+| `3` | 现行有效 | 在效 | `in_force` |
+| `1` | 已废止 | 不在效 | `repealed` |
+| `4` | 尚未生效 | 不在效 | `unknown`（尚未在效，与 §2.1 法国「未来才生效」同口径） |
+| `2` | 已修改 | **判不出**——「已修改」不足以证明今天还在适用 | `unknown` |
+| 缺失/其余 | — | 判不出 | `unknown` |
+
+- **关键区分（矛盾消解的关键）**：「**挑代表版本时的排序**」与「**这条今天算不算有效**」是两件事。
+  - `factscribe_legal/cn_corpus.py:56-63` 的 `_prefer`（`{3:3, 2:2, 4:1, 1:0}`）**保持不动**——
+    它管的是「同题多条里挑哪条当代表」；
+  - status 判定只管「有效无效」，两者互不覆盖，**不必二选一**。
+- **原先那个矛盾因此消解**：旧稿把「统一三态落哪一态」当成必须与 `_prefer` 二选一，
+  才觉得 `sxx=2` 必须放宽成 `in_force`（那会让统一层比现行闸宽松、悄悄放宽红线语义）。
+  按已定口径 `sxx=2` ⇒ `unknown`，**统一层不比现行闸宽松**，冲突不存在了。
+- 现行闸 `cn_verify.py:89-93` 的 `sxx != 3` ⇒ 红牌 `CN_PROV_NOT_IN_FORCE` **保持不动**——
+  它答的是「这条能不能引」（红线判定），status 答的是「今天算不算有效」（描述），各管各的。
+  ⚠️ 本次只落**文档口径**，未改动任何代码；第 3 步（status/asof 落地）由并行任务做。
 - **盲区**：中国侧官方详情只给 `sxrq`（施行日），**不给失效日** ⇒ `sxx=1` 时
   `effective_to` 只能填 `—`，不能反推。
 - `GBRQ`（公布日）**不是**生效日，不进 `effective_from`；生效日用 `SXRQ`。
+- **`asof`（时点锚点）已定**：中国侧卡片本身不记参考日 ⇒ `asof` 取**全库目录**
+  `corpus/cn/catalog.jsonl.gz` 里该卡 `local_id`（=`BBBS`）对应条目的 `fetched_at`
+  的**日期部分**（UTC 截断；实读两条 `2026-11-16T04:58:11Z`／`2026-11-16T04:58:16Z` ⇒ `2026-11-16`）。
+  理由：`sxx` 是**官方全库快照那一刻**的状态标志，快照日就是它的时点锚点
+  （同法国 `POOL_ASOF`／西班牙 `REFERENCE_DATE`／意大利 `FETCH_VIGENZA` 一类锚点）。
+  **这不是跨卡推断**——经的是卡片自带的 `local_id`（BBBS）这把键，直连它自己的目录条目。
+  目录缺该 BBBS 或目录不可得 ⇒ 填「—」。
 
 ### 2.3 西班牙法条：日期制，但生效日不在卡上
 
@@ -86,7 +111,38 @@
   ⚠️ 该值在 BOE 语义里指「合并文本的**编纂流程**已结束」，**不是**「该法已废止」。
   实读三个法（1978 宪法、39/2015、40/2015）今天全部现行有效，但状态串都是 `Finalizado`。
   ⇒ **不能把 `Finalizado` 当 `repealed`**，否则会把三法全判成已失效。
-- 结论：西班牙的 `status` 只能由 `fecha_vigencia <= ref` 推出，`estado_consolidacion` 留国别专属。
+- **已定口径（2026-11-28 用户拍板）**：**不用 `estado_consolidacion` 判 status**——
+  它三个 run 全是 `"Finalizado"` 而三法今天全部现行有效，拿它判必错（上面已证）。
+  status 改从**官方整件 `official/act.xml` 的三个效力标志**判定（BOE 的 `S`/`N` 位）：
+  - `estatus_derogacion`＝**已废止**标志（`S`＝已废止）；
+  - `estatus_anulacion`＝**已撤销**标志（`S`＝已宣布无效）；
+  - `vigencia_agotada`＝**效力已耗尽**标志（`S`＝已被后续规范取代）。
+  落法：
+  - 任一标志为 `S` ⇒ `repealed`（已失效：废止／撤销／被后法取代都算）；
+  - 三个标志全为 `N` 且 `fecha_vigencia <= ref` ⇒ `in_force`；
+  - 三个标志全为 `N` 且 `fecha_vigencia > ref` ⇒ `unknown`（尚未生效）；
+  - 标志或 `fecha_vigencia` 取不到 ⇒ `unknown`；
+  - `estado_consolidacion` **留国别专属，不参与 status 判定**。
+- ⚠️ 两个日期别混用（`factscribe_legal/es_verify.py:189-196`）：
+  `fetch_reference_date`（取件参考日）**可比**——它对应「取件那天的官方现行合并文本」；
+  `version_date`（合并文本自身最后更新日）**不是**「这一版何时生效」（同文件 `:186-188` 注释）。
+  现行闸在两日不一致时出黄牌 `ES_VERSION_GAP`（`es_verify.py:191-196`），**保持不动**。
+- ✅ **现状（2026-11-28 订正）**：**这个信号本地语料里是有的**——三个官方整件
+  `corpus/es/run-*/official/act.xml` 的 `<metadatos>` 块里都带这三个效力标志，
+  实读三个 run **全为 `N`**：
+  - `corpus/es/run-20261116-es-ley39-2015-procedimiento-administrativo/official/act.xml:21-23`
+  - `corpus/es/run-20261116-es-const1978-constitucion-espanola/official/act.xml:20-22`
+  - `corpus/es/run-20261116-es-ley40-2015-regimen-local/official/act.xml:21-23`
+  ⇒ **不是「本地没有信号」，是「信号在官方件里、没进索引」**：采集器
+  `tools/fetch_corpus.py:1296-1320` 的 `_es_meta` 只抽了 `identificador`/`titulo`/
+  `fecha_actualizacion`/`fecha_disposicion`/`fecha_publicacion`/`fecha_vigencia`/
+  `numero_oficial`/`rango`/`estado_consolidacion`/`url_eli`/`url_html_consolidada`
+  十一个字段，**三个效力标志没抽**，所以 `index.json` 里看不到（实读三个 run 的
+  `index.json` 均无这三个键）。
+  ⇒ 现阶段西侧 status 实测只落 `in_force`／`unknown` 两支，**不是因为判据不存在，
+  是因为采集侧没把它们抽进索引**；`repealed` 支待采集侧补三个字段后才可实证。
+- 📌 BOE 另有两个**可选**废止日字段 `fecha_derogacion`／`fecha_anulacion`
+  （本次三件官方整件**未带**）⇒ 后续接入时用于填 `effective_to`；**本轮不改判定**。
 
 ### 2.4 意大利法条：`status` 走**国家官方法律数据库的合并版本**自证（生效区间仍是缺）
 
@@ -97,6 +153,8 @@
   头部 `<act name="monovigente">`（monovigente＝单一生效版本），grep 全文件只有
   `datatype="xsd:date"` 两处命中，**无 vigenza、无生效区间**
   ⇒ `effective_from`/`effective_to` 仍填 `—`（**不许拿 status 反推日期**）。
+- `FETCH_VIGENZA` 是取件参数（`dataVigenza`），语义＝「参考日当天生效的版本」
+  （`corpus/README.md:40-42` 明写「意大利侧取件参数 dataVigenza＝参考日当天生效的版本」）。
 - **`status` 改由官方合并版本自证**（不再用取件口径的弱口径）：
   - 判据**只认 act 级** `PROVVEDIMENTO ABROGATO`（整部法件被废止）⇒ `repealed`。
     官方合并版本里的表现：条文正文整篇被替换成
@@ -145,7 +203,7 @@
 - 判例没有「在效/失效」这个概念：判决作出即固定，不随时间失效。
 - 现有代码也没有任何 status 判定：`factscribe_legal/fr_case_verify.py`、
   `it_case_verify.py` 全文无 status 字段消费（实读两文件的字段消费点：
-  `fr_case_verify.py:330-331` 只认 `OFFICIAL_XML_SHA256`/`OFFICIAL_TXT_SHA256`；
+  `fr_case_verify.py` 全文——判据清单见其 docstring `:9-20`，逐条判据里无 status 项；
   `it_case_verify.py:295-296` 只认 `OFFICIAL_XML_SHA256`/`TEXT_SHA256`）。
 - ⇒ `kind=case` 时 `status`/`effective_from`/`effective_to` 一律填 `—`，
   **不要**拿判决日 `DATE_DEC`/`DATA_DECISIONE_ISO` 去填 `effective_from`
@@ -175,7 +233,8 @@
 
 - **西班牙 `estado_consolidacion` 的完整取值域未查**：本轮只见到三个 run 的
   `"Finalizado"`，BOE 该字段的其它取值（如废止/暂停/草案）本轮未取证，
-  ⇒ 规则只按「日期比」写，`estado_consolidacion` 一律留国别专属。
+  ⇒ 该字段**一律留国别专属、不参与 status 判定**（已定口径，§2.3）——
+  查不查取值域都不改变这条结论。
 - **意大利法条：官方 JSON 侧的 vigente/abrogato 元数据仍未接**：判定只用
   AKN 合并版本里的 act 级废止标记（`factscribe_legal/it_official.py`）；官方
   OpenData JSON 的 `dataVigenza` 实测不生效，JSON 侧字段本轮未取证。
@@ -184,4 +243,5 @@
 - **法国 bulk 全量包的已失效条文未取**：`fetch_corpus.py:733` 的 sample 过滤
   导致本地库无已失效条文，`repealed` 态在法国侧无实证样本。
 - **CCNL 协议正文未采**：无法核条款级事实，只能核协议级元数据。
-- **中国 sxx=2（修改）的三态归属是待拍板项**（§2.2），本轮给了建议但未改动任何代码。
+- **中国 sxx=2（修改）的三态归属已定**（§2.2，2026-11-28 用户拍板）：落 `unknown`。
+  本次只落文档口径，未改动任何代码（现行闸 `cn_verify.py:89-93` 不动）。

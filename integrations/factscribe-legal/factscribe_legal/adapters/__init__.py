@@ -5,7 +5,9 @@
 ------
 一个**加在前面的只读派生层**：输入＝现有卡片＋index（或 catalog/manifest），
 输出＝统一契约字段字典。各国原有卡片一个字段都不删，现有卡片继续是事实账
-钉哈希的对象（`factscribe_legal/verify.py:157-160` 等处依赖这一点）。
+钉哈希的对象（`factscribe_legal/verify.py:157-160` 等处依赖这一点）；
+⇒ 若日后重排语料，**卡被改后重钉一次**即可（哈希能重算），不是「不可行」——
+口径见 `integrations/factscribe-legal/docs/legal-card-contract-draft.md` §1.2。
 
 六个形状各一个 adapter（草案 §1.3「第一步」；形状清单见映射表 §2-§8）：
 
@@ -54,12 +56,20 @@
    （`factscribe_legal/cn_verify.py:89-93`）**保持不动**。
    ⚠️ 关键区分：`factscribe_legal/cn_corpus.py:56-63` 的 `_prefer`（`3>2>4>1`）
    管的是「同题多条挑哪条当代表」，**排序保持不动**；status 只管有效无效，
-   两者不冲突。落地在 `cn_provision.py`。
+   两者不冲突。
+   **中国 `asof`（时点锚点）已定**：取全库目录 `corpus/cn/catalog.jsonl.gz` 里该卡
+   `local_id`（=`BBBS`）对应条目的 `fetched_at` 的**日期部分**（UTC 截断；
+   实读 `2026-11-16T04:58:11Z` ⇒ `2026-11-16`）。理由：`sxx` 是官方全库快照那一刻的
+   状态标志，锚点就是快照日；**不是跨卡推断**——经的是卡片自带的 `local_id`（BBBS）
+   这把键，直连它自己的目录条目。目录缺该 BBBS 或目录不可得 ⇒ 填「—」。
+   落地在 `cn_provision.py`。
 2. **西班牙 status**：**不用 `estado_consolidacion`**（三个法全是 `"Finalizado"`
-   而它们今天都现行有效，拿它判必错）。改从「官方是否仍提供现行合并文本」判定，
-   信号取官方整件 `official/act.xml` 的件级效力标志
-   （`estatus_derogacion` / `estatus_anulacion` / `vigencia_agotada`），
-   判不出落 `unknown`。⚠️ 两个日期别混用（`factscribe_legal/es_verify.py:189-196`）：
+   而它们今天都现行有效，拿它判必错）。改按**官方整件 `official/act.xml` 的三个效力标志**
+   判定——`estatus_derogacion`（已废止）／`estatus_anulacion`（已撤销）／
+   `vigencia_agotada`（效力已耗尽）：任一为 `S` ⇒ `repealed`；全 `N` 且
+   `fecha_vigencia <= 参考日` ⇒ `in_force`；全 `N` 且 `fecha_vigencia > 参考日` ⇒ `unknown`；
+   判不出落 `unknown`。⚠️ 这三个标志**在官方整件里、但没进 `index.json`**（采集器未抽）。
+   ⚠️ 两个日期别混用（`factscribe_legal/es_verify.py:189-196`）：
    `fetch_reference_date`（取件参考日）可比，`version_date`（合并文本自身最后更新日）
    不是「这一版何时生效」。落地在 `es_provision.py`。
 3. **法国 status**：**复用闸里的判定，不另写一套**
@@ -71,7 +81,8 @@
    整部法废止（实测现行有效的 190/2012 合并版本里就有 10 处 `COMMA ABROGATO`）；
    官方取不到或判不出 ⇒ `unknown`（**不猜**，`unknown` ≠ 在效）。
    官方 AKN 仍无生效区间 ⇒ `effective_from`/`effective_to` 保持「—」。
-   判定与取件纪律在 `factscribe_legal/it_official.py`，落地在 `it_provision.py`。
+   判定与取件纪律在 `factscribe_legal/it_official.py`，落地在 `it_provision.py`；
+   意大利闸也用它（官方说废止 ⇒ 新黄牌 `IT_STATUS_REPEALED`）。
 5. **判例线（法国／意大利）不产 status** ⇒ 填「—」（判例没有「效力」这个
    时间维度，判决作出即固定；仓内也没有可判「是否仍可被引用」的字段）。
    判决日归 `decided_on`。落地在 `it_case.py` / `fr_case.py`。
@@ -84,6 +95,14 @@
    事实级收据是**按事实**产出、统一契约是**按卡**产出，卡粒度的投影口径见
    `adapters/card_receipts.py`；各形状的「材料在哪」判据在各国 adapter 的
    `_span_face_how`。
+8. **第 3 步落的字段名（已定；以三份文档为准）**：
+   - `status` 三态枚举名**固定为** `in_force` / `repealed` / `unknown`——**不写 `not_in_force`**；
+     「不在效」按情形落 `repealed`（已废止）或 `unknown`（尚未生效／判不出）；
+   - `asof`＝时点版本基准日，ISO 日期（`YYYY-MM-DD`），取不到填「—」；
+   - `status_source`＝status 的判据出处，形如 `国家:机制`（`cn:sxx`、`fr:date_range`…），取不到填「—」；
+   - 缺省一律用共用件层的缺省标记「—」（`factscribe_legal/receipts.py:34` 的 `MISSING`）。
+   字段清单见 `integrations/factscribe-legal/docs/legal-card-contract-draft.md` §2.2 与
+   `integrations/factscribe-legal/docs/legal-card-contract-mapping.md` §2。
 """
 from . import (base, cn_provision, es_provision, fr_case,
                fr_provision, it_agreement, it_case, it_provision, status)

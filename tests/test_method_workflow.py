@@ -18,7 +18,10 @@ SCRIPT = ROOT / "examples" / "method-workflows" / "draft-facts.py"
 
 
 def run(args, cwd=None):
-    env = {"PYTHONPATH": str(ROOT), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
+    # 这个 env 是从零搭的（不继承 os.environ），所以子进程的通道得自己钉：
+    # 不钉的话子进程按机器本地编码吐中文（en-US Windows 是 cp1252）→ 装不下。
+    env = {"PYTHONPATH": str(ROOT), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+           "PYTHONIOENCODING": "utf-8"}
     return subprocess.run([sys.executable, *args], cwd=cwd or ROOT, env=env,
                           capture_output=True, text=True, encoding="utf-8")
 

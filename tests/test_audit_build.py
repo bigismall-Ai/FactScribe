@@ -124,7 +124,7 @@ class AuditBuildTest(unittest.TestCase):
                                           + os.environ.get("PATH", ""),
                                           "FAKE_LOG": str(log)})
             self.assertEqual(code, 0, data)
-            self.assertTrue(log.is_file() and log.read_text().strip())
+            self.assertTrue(log.is_file() and log.read_text(encoding="utf-8").strip())
             self.assertTrue((root / "main.pdf").is_file())
             self.assertEqual(data["build"]["ran"], True)
             self.assertEqual(data["build"]["ok"], True)
@@ -170,7 +170,7 @@ class AuditBuildTest(unittest.TestCase):
                                           + os.environ.get("PATH", ""),
                                           "FAKE_LOG": str(log)})
             self.assertEqual(code, 0, data)
-            self.assertFalse(log.exists() and log.read_text().strip())
+            self.assertFalse(log.exists() and log.read_text(encoding="utf-8").strip())
             self.assertEqual(data["build"], {"ran": False, "ok": True,
                                              "pdf_bytes": 0})
 
@@ -187,7 +187,7 @@ class AuditBuildTest(unittest.TestCase):
                                           "FAKE_LOG": str(log)})
             self.assertEqual(code, 0, data)
             self.assertTrue((root / "built.txt").is_file())
-            self.assertFalse(log.exists() and log.read_text().strip())
+            self.assertFalse(log.exists() and log.read_text(encoding="utf-8").strip())
             self.assertEqual(data["build"]["ok"], True)
 
     def test_audit_build_shell_failure_aborts_with_exit_1(self):
@@ -260,7 +260,7 @@ class VerifyPdfBuildTest(unittest.TestCase):
                  "--report", str(project / "audit" / "report.json"),
                  "--build"], env=env)
             self.assertEqual(code, 0, data)
-            self.assertTrue(log.is_file() and log.read_text().strip())
+            self.assertTrue(log.is_file() and log.read_text(encoding="utf-8").strip())
             self.assertTrue((project / "main.pdf").is_file())
             self.assertEqual(data["build"]["ran"], True)
             self.assertEqual(data["build"]["ok"], True)
@@ -297,7 +297,7 @@ class VerifyPdfBuildTest(unittest.TestCase):
                      + os.environ.get("PATH", ""),
                      "FAKE_LOG": str(log)})
             self.assertEqual(code, 0, data)
-            self.assertFalse(log.exists() and log.read_text().strip())
+            self.assertFalse(log.exists() and log.read_text(encoding="utf-8").strip())
             self.assertEqual(data["build"], {"ran": False, "ok": True,
                                              "pdf_bytes": 0})
 

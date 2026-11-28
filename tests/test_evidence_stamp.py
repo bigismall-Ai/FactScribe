@@ -290,7 +290,8 @@ class TestEvidenceDropped(EvidenceCase):
 
     def test_dropped_does_not_need_evidence_declaration(self):
         before, after = self.make_pair(SECTION_B1_ONLY)
-        self.assertNotIn("[evidence]", (after / "factscribe.toml").read_text())
+        self.assertNotIn("[evidence]",
+                         (after / "factscribe.toml").read_text(encoding="utf-8"))
         result = analyze(
             load_config(after),
             load_sections(load_config(after)),

@@ -74,7 +74,23 @@ def validate(project: Path, rows: list[dict]) -> list[str]:
     return problems
 
 
+def _safe_stdio() -> None:
+    """非 UTF-8 控制台上不许因为一句人话把命令搞崩。
+
+    与 factscribe/console.py 同一口径：**降级的是字符，不是命令的判定**——
+    编不出来的字符换成问号，命令照常跑完、退出码照旧。
+
+    这里自己实现而不 import factscribe：这个脚本要能单独拷走用。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main() -> int:
+    _safe_stdio()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("project", type=Path)
     ap.add_argument("claims", type=Path)

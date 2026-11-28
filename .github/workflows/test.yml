@@ -107,13 +107,6 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      # node >= 22：那一层「真浏览器真跑」的用例要 node>=22 ＋ Chrome。
-      # Windows runner 镜像自带 Chrome（不用装），但镜像里的 node 未必够新——
-      # 不备齐 node，这一格在这台机器上会静默跳过 9 例浏览器用例。
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
       - name: Install poppler (official Windows build)
         shell: pwsh
         run: |

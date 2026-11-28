@@ -42,7 +42,7 @@ factscribe 判的是：**正文里的数字，能不能回到一份签过字、�
 | `verify` | 法国（Code du travail） | LEGI 官方条文 XML | 数字真出自官方正文（含法文数字词） |
 | `verify-cn` | 中国（国家法律法规数据库） | 官方详情 JSON 派生卡 | 法规现行有效、条文号存在、官方件未变 |
 | `verify-case` | 中国（人民法院案例库入库案例） | 官方案例正文 + 回执链 | 案号/日期/金额与官方件一致 |
-| `verify-it` | 意大利（Normattiva） | 官方 AKN XML + 条文切片 | 数值真出自官方 AKN 正文 |
+| `verify-it` | 意大利（Normattiva） | 官方 AKN XML + 条文切片 | 数值真出自官方 AKN 正文；官方合并版本说该法已废止 ⇒ 黄牌 `IT_STATUS_REPEALED` |
 | `verify-es` | 西班牙（BOE 官方公报） | 官方合并文本 XML + 条文切片 | 数值真出自官方 BOE 合并文本正文 |
 | `verify-fr-case` | 法国（判例：Cour de cassation 等） | DILA INCA 官方判决 XML + 纯文本还原件 | value 逐字引文出自官方判决正文（分面：正文/摘要段）、数值/日期真出自官方判决正文、案号与官方元数据一致 |
 
@@ -53,7 +53,7 @@ factscribe 判的是：**正文里的数字，能不能回到一份签过字、�
 | `verify` | `LEGAL_PROV_UNKNOWN` `LEGAL_PROV_NOT_IN_FORCE` `LEGAL_PROV_HASH_MISMATCH` `LEGAL_CARD_SHA256_MISMATCH` `LEGAL_CARD_NO_HASH` `LEGAL_QUOTE_MISMATCH` | `LEGAL_PROV_SCHEDULED` `LEGAL_PROV_REPEALED` `LEGAL_PROV_VIEW_MISMATCH` `LEGAL_PROV_AMBIGUOUS` `LEGAL_COVERAGE_GAP` |
 | `verify-cn` | `CN_PROV_UNKNOWN` `CN_PROV_NOT_IN_FORCE` `CN_ARTICLE_NOT_FOUND` `CN_CARD_MISSING` `CN_CARD_NO_HASH` `CN_CARD_SHA256_MISMATCH` `CN_OFFICIAL_HASH_MISMATCH` `CN_VALUE_MISMATCH` | — |
 | `verify-case` | `CASE_OFFICIAL_MISSING` `CASE_CARD_MISSING` `CASE_OFFICIAL_HASH_MISMATCH` `CASE_NO_MISMATCH` `CASE_DATE_MISMATCH` `CASE_AMOUNT_MISMATCH` `CASE_VALUE_NOT_IN_OFFICIAL` `CASE_CARD_TEXT_DIVERGED` `CASE_CHAIN_BROKEN` | — |
-| `verify-it` | `IT_PROV_UNKNOWN` `IT_CARD_MISSING` `IT_CARD_NO_HASH` `IT_CARD_SHA256_MISMATCH` `IT_SOURCE_HASH_MISMATCH` `IT_ARTICLE_HASH_MISMATCH` `IT_ARTICLE_NOT_IN_SOURCE` `IT_CARD_FIELD_MISMATCH` `IT_QUOTE_MISMATCH` | `IT_VERSION_GAP` |
+| `verify-it` | `IT_PROV_UNKNOWN` `IT_CARD_MISSING` `IT_CARD_NO_HASH` `IT_CARD_SHA256_MISMATCH` `IT_SOURCE_HASH_MISMATCH` `IT_ARTICLE_HASH_MISMATCH` `IT_ARTICLE_NOT_IN_SOURCE` `IT_CARD_FIELD_MISMATCH` `IT_QUOTE_MISMATCH` | `IT_VERSION_GAP` `IT_STATUS_REPEALED` |
 | `verify-es` | `ES_PROV_UNKNOWN` `ES_CARD_MISSING` `ES_CARD_NO_HASH` `ES_CARD_SHA256_MISMATCH` `ES_SOURCE_HASH_MISMATCH` `ES_ARTICLE_HASH_MISMATCH` `ES_ARTICLE_NOT_IN_SOURCE` `ES_CARD_FIELD_MISMATCH` `ES_QUOTE_MISMATCH` | `ES_VERSION_GAP` |
 | `verify-fr-case` | `FR_CASE_CARD_MISSING` `FR_CASE_OFFICIAL_MISSING` `FR_CASE_CARD_NO_HASH` `FR_CASE_OFFICIAL_HASH_MISMATCH` `FR_CASE_CARD_SHA256_MISMATCH` `FR_CASE_VALUE_NOT_IN_OFFICIAL` `FR_CASE_NO_MISMATCH` `FR_CASE_DATE_MISMATCH` `FR_CASE_CARD_TEXT_DIVERGED` | — |
 | `verify-it-case` | `ITCASE_CARD_MISSING` `ITCASE_PROV_UNKNOWN` `ITCASE_CARD_NO_HASH` `ITCASE_SLICE_HASH_MISMATCH` `ITCASE_CARD_SHA256_MISMATCH` `ITCASE_CARD_FIELD_MISMATCH` `ITCASE_CARD_TEXT_DIVERGED` `ITCASE_VALUE_NOT_IN_OFFICIAL` `ITCASE_NO_MISMATCH` `ITCASE_DATE_MISMATCH` | — |
@@ -450,6 +450,29 @@ TOML 读取（`factscribe_legal/_toml.py`）有一处刻意设计：3.11+ 用标
 
 取件、钉哈希、建卡、选版（`date_debut <= T < date_fin`）的脚本在各自的工程仓里，
 本包只消费「已经钉好哈希的官方件」。
+
+**意大利法条的 `status` 也走这条通道**：判定读的是**国家官方法律数据库的
+合并版本**（AKN）里的 act 级废止标记 `PROVVEDIMENTO ABROGATO`——只有整部法件
+被废止才判 `repealed`；段落级标记（`ARTICOLO`／`COMMA`／`LETTERA`／
+`PERIODO ABROGATO`）**不算**整部法废止；官方取不到或判不出落 `unknown`
+（**不猜**，`unknown` ≠ 在效）。取件按参考日走 ELI 两步走取 AKN，限速 ≥2 秒、
+串行单线程、自报 User-Agent、429/403/5xx 分钟级指数退避、robots 禁路径不碰
+（实现见 `factscribe_legal/it_official.py`）。
+⚠️ 对外措辞只写「国家官方法律数据库的合并版本」，不写「官方公布的正式文本」。
+
+**默认通道（用户不用注入任何东西）**：意大利线的官方判定由包内自装配的默认解析器
+提供（`factscribe_legal/it_official.py` 的 `default_resolver()`）：
+
+| 环节 | 默认行为 | 说明 |
+|---|---|---|
+| 取件 | **零网络**：先判语料里钉住的那份官方整件（哈希已核） | 它就是「取件参考日当天生效的合并版本」 |
+| 参考日更新时 | 缓存优先；**实发要显式授权** | 设 `FACTSCRIBE_IT_OFFICIAL_LIVE=1` 才真去官方站（同一 asof 命中缓存就不再发） |
+| 缓存目录 | `~/.cache/factscribe/it-official/`（`FACTSCRIBE_IT_OFFICIAL_CACHE` 可改） | **不进仓** ⇒ 语料、事实账、既有卡一个字节都不动 |
+| 留痕台账 | 同目录的 `ledger.jsonl` | 一行一事件（`hit`/`miss`/`send`/`send_ok`/`send_failed`）⇒ 事后能核对「这轮打了官方站几次」 |
+| 降级 | 官方不可达/判不出 ⇒ `unknown` | **不**退回旧的「按抓件日推」的弱口径 |
+
+实发仍受全套礼貌约束：串行单线程、两次请求间隔 ≥2 秒（2.5–4.0 秒随机）、
+自报 User-Agent、429/403/5xx 分钟级指数退避、robots 禁路径不碰。
 
 线索层（`cn-lead-*`）**不在上表**：它的数据源是第三方聚合库文书查，不是官方
 开放数据通道，也没有可钉哈希的官方字节——这正是它只能当线索、不能当官方件、

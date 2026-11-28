@@ -75,9 +75,14 @@
 3. **法国 status**：**复用闸里的判定，不另写一套**
    （`factscribe_legal/provisions.py:100-115` 的 `in_force_at` /
    `scheduled_at` / `repealed_at`）。落地在 `fr_provision.py`。
-4. **意大利法条 status**：官方 AKN 无生效区间 ⇒ 只能记**取件口径**的
-   `in_force`（弱口径），用 `status_source` 标出不是官方效力判定。落地在
-   `it_provision.py`。
+4. **意大利法条 status**：走**国家官方法律数据库的合并版本**自证——
+   判据**只认 act 级** `PROVVEDIMENTO ABROGATO`（整部法件被废止）⇒ `repealed`；
+   段落级标记（`ARTICOLO`／`COMMA`／`LETTERA`／`PERIODO ABROGATO`）**不算**
+   整部法废止（实测现行有效的 190/2012 合并版本里就有 10 处 `COMMA ABROGATO`）；
+   官方取不到或判不出 ⇒ `unknown`（**不猜**，`unknown` ≠ 在效）。
+   官方 AKN 仍无生效区间 ⇒ `effective_from`/`effective_to` 保持「—」。
+   判定与取件纪律在 `factscribe_legal/it_official.py`，落地在 `it_provision.py`；
+   意大利闸也用它（官方说废止 ⇒ 新黄牌 `IT_STATUS_REPEALED`）。
 5. **判例线（法国／意大利）不产 status** ⇒ 填「—」（判例没有「效力」这个
    时间维度，判决作出即固定；仓内也没有可判「是否仍可被引用」的字段）。
    判决日归 `decided_on`。落地在 `it_case.py` / `fr_case.py`。

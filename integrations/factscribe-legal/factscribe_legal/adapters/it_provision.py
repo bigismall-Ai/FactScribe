@@ -23,11 +23,19 @@
     **取件参数**（`dataVigenza`），语义＝「参考日当天生效的版本」
     （`corpus/README.md:40-42`）。
 
-  ⇒ **status 只能记弱口径**：取件那天取到的就是该日生效版 ⇒ `in_force`
-  （时点表 §2.4／§3.6），并用 `status_source` 标出这是**取件口径不是官方
-  效力判定**；拿不到取件参考日 ⇒ `unknown`。
+0  ⇒ **status 走官方自证**（本次改造落定，不再是取件口径的弱口径）：
+    判据＝**国家官方法律数据库的合并版本**里有没有 **act 级**废止标记
+    （`PROVVEDIMENTO ABROGATO`＝整部法件被废止）⇒ `repealed`；
+    段落级标记（`ARTICOLO ABROGATO` / `COMMA ABROGATO` /
+    `LETTERA ABROGATA` / `PERIODO ABROGATO`）**不算**整部法废止
+    —— 实测现行有效的 190/2012 合并版本里就有 10 处 `COMMA ABROGATO`；
+    判定通道与取件纪律见 `factscribe_legal/it_official.py`（ELI 两步走取
+    AKN；时间与历史版本查询只走 AKN 通道）。
+  ⇒ **官方取不到 / 判不出 ⇒ `unknown`**（**不猜**；`unknown` ≠ 在效），
+    `status_source` 分开标出「官方通道取不到」「官方件哈希不符」
+    「参考日与官方件那版不一致」，便于反查为什么没判出来。
   ⇒ `effective_from` / `effective_to` 一律「—」（官方层没有生效区间，
-  **不许拿 status 反推日期**，时点表 §3.4）。
+    **不许拿 status 反推日期**，时点表 §3.4）。
   ⇒ `asof` ＝ `FETCH_VIGENZA`（紧凑 YYYYMMDD ⇒ `2026-11-16`），
     没有则退回 `REFERENCE_DATE`，再没有填「—」。
 
@@ -50,6 +58,11 @@
 切片件取不到 ⇒ 退回卡内嵌正文（同 `lines.py` 的兜底顺序）；两处都没有 ⇒
 span / face「—」（**我们还没接**：仓外批量件没取到）。
 """
+import hashlib
+import os
+import re
+
+from ..it_official import resolve_status, status_source_for
 from ..it_verify import _plain_text as _it_plain_text
 from .base import (FIELD_ASOF, FIELD_CANONICAL_ID, FIELD_DECIDED_ON,
                    FIELD_EFFECTIVE_FROM, FIELD_EFFECTIVE_TO, FIELD_FACE,
@@ -58,7 +71,8 @@ from .base import (FIELD_ASOF, FIELD_CANONICAL_ID, FIELD_DECIDED_ON,
                    JURISDICTION_IT, KIND_PROVISION, ContractFieldMissing,
                    card_stem, load_json, read_card_fields)
 from .card_receipts import embedded_text, project, run_index, slice_text
-from .status import STATUS_IN_FORCE, STATUS_UNKNOWN, iso_date
+from .status import (STATUS_IN_FORCE, STATUS_REPEALED, STATUS_UNKNOWN,
+                      iso_date)
 
 
 def _span_face_how(source, fields, index=None):
@@ -93,11 +107,17 @@ def load_index(path):
     return load_json(path)
 
 
-def adapt(source, index=None, reference_date=None):
+def adapt(source, index=None, reference_date=None, official_resolver=None):
     """source：意大利法条证据卡路径；index：run 的 index.json（可空）。
 
-    reference_date：参考日（可空）——取件参考日以卡上 `FETCH_VIGENZA` /
-    `REFERENCE_DATE` 为准（那才是「取件那天生效的版本」的口径）。
+    reference_date：参考日（可空）——判 status 认的是**官方合并版本**，
+    版本日期以卡上 `FETCH_VIGENZA`（取件时用的 dataVigenza）为准。
+
+    official_resolver：注入的官方通道（可空）——可调用对象，或带
+    `status_for(codice_redaz, data_gu, data_vigenza)` 的对象
+    （如 `factscribe_legal.it_official.NormattivaClient`）。给了它就
+    **现取**该参考日生效的合并版本再判定；没给就用本地那份官方整件
+    （卡上 `SOURCE_FILE` 钉的、事实账钉过哈希的那份合并版本）。
     """
     fields = read_card_fields(source)
     act_urn = fields.get("ACT_URN", "").strip()
@@ -113,14 +133,11 @@ def adapt(source, index=None, reference_date=None):
     fetch_vig = (fields.get("FETCH_VIGENZA") or "").strip()
     ref_date = (fields.get("REFERENCE_DATE") or "").strip()
     asof = iso_date(fetch_vig) or iso_date(ref_date)
+    artifact_date = iso_date(fetch_vig)
 
-    if asof:
-        # 取件口径：那天取到的就是那天生效的版本（弱口径，非官方效力判定）
-        status = STATUS_IN_FORCE
-        status_source = "it:asof_semantics@%s" % asof
-    else:
-        status = STATUS_UNKNOWN
-        status_source = "it:asof_semantics"
+    status, status_source = _resolve_status(
+        source, fields, index, asof, artifact_date, reference_date,
+        official_resolver)
 
     span, face, how = _span_face_how(source, fields, index)
 
@@ -137,3 +154,110 @@ def adapt(source, index=None, reference_date=None):
             FIELD_SPAN: span,
             FIELD_FACE: face,
             FIELD_HOW: how}
+
+# ---------------------------------------------------------------------------
+# status：官方自证（国家官方法律数据库的合并版本）
+# ---------------------------------------------------------------------------
+
+def _resolve_status(source, fields, index, asof, artifact_date,
+                    reference_date, official_resolver=None):
+    """意大利法条的 status → (status, status_source)。
+
+    取件顺序（先现取、后本地件）：
+      1. **现取的官方通道**（`official_resolver` 注入）：拿到该参考日生效的
+         合并版本再判定；
+      2. **本地官方整件**（卡上 `SOURCE_FILE` 钉的那份
+         `official/act.akn.xml`）：事实账钉过哈希的那份合并版本，
+         判定口径与现取一致；
+      3. 都没有 ⇒ `unknown`——**不退回取件口径的弱口径 in_force**。
+
+    三种 unknown 各有各的 `status_source`（判据出处要能反查为什么没判出来）：
+      * 官方通道取不到 ⇒ `it:normattiva_akn_unavailable`；
+      * 官方件哈希与卡上声明不符 ⇒ `it:normattiva_akn_hash_mismatch`；
+      * 参考日与官方件钉住的那版不一致 ⇒
+        `it:normattiva_akn_version_gap@<参考日>`（版本差 ⇒ unknown，
+        同 `adapters/status.py` 里 `version_gap ⇒ unknown` 的压平口径）。
+    """
+    index = index if isinstance(index, dict) else {}
+
+    codice = (fields.get("CODICE_REDAZIONALE") or "").strip() \
+        or str(index.get("codice_redazionale") or "").strip()
+    data_gu = (fields.get("DATA_GU") or "").strip() \
+        or str(index.get("data_gu") or "").strip() \
+        or _data_gu_from_eli(fields.get("ACT_ELI") or "")
+    data_vig = (fields.get("FETCH_VIGENZA") or "").strip() \
+        or str(index.get("fetch_vigenza") or "").strip()
+
+    if official_resolver is not None:
+        # 显式注入的官方通道：**优先**用它，问的是「参考日生效的那一版」
+        # （时间/历史版本查询只走 AKN 通道）。
+        compact = (str(reference_date or "").strip() or data_vig).replace("-", "")
+        if not compact:
+            return STATUS_UNKNOWN, "it:normattiva_akn_unavailable"
+        try:
+            decision = _call_official(official_resolver, codice, data_gu,
+                                       compact)
+        except Exception:
+            # 官方通道不可达 ⇒ unknown（不猜，也不落 in_force）
+            return STATUS_UNKNOWN, "it:normattiva_akn_unavailable"
+        if not isinstance(decision, dict):
+            return STATUS_UNKNOWN, "it:normattiva_akn_unavailable"
+        status = str(decision.get("status") or "").strip()
+        if status not in (STATUS_IN_FORCE, STATUS_REPEALED, STATUS_UNKNOWN):
+            return STATUS_UNKNOWN, "it:normattiva_akn_unavailable"
+        source = str(decision.get("source") or "").strip() \
+            or status_source_for(decision, asof)
+        return status, source
+
+    # 本地钉住的那份官方整件（卡上 SOURCE_FILE 指的那份合并版本）
+    local = b""
+    rel = (fields.get("SOURCE_FILE") or "").strip()
+    if rel:
+        path = os.path.join(os.path.dirname(os.path.abspath(str(source))), rel)
+        if os.path.exists(path):
+            with open(path, "rb") as fh:
+                local = fh.read()
+            declared = (fields.get("OFFICIAL_XML_SHA256") or "").strip().lower()
+            if declared:
+                actual = hashlib.sha256(local).hexdigest()
+                if actual != declared:
+                    # 官方件被人动过 ⇒ 不用它判效力（哈希对不上）
+                    return STATUS_UNKNOWN, "it:normattiva_akn_hash_mismatch"
+    elif not data_vig:
+        # 既没有官方件、也没有取件日期 ⇒ 判不出
+        return STATUS_UNKNOWN, "it:normattiva_akn_unavailable"
+
+    # 默认链路：本地件能答就本地答（零网络）；答不了按参考日去官方通道
+    # （缓存优先；实发要 `FACTSCRIBE_IT_OFFICIAL_LIVE=1` 授权）。
+    decision = resolve_status(
+        local_akn=local or None, local_asof=artifact_date,
+        reference_date=reference_date, codice_redaz=codice,
+        data_gu=data_gu, data_vigenza=data_vig)
+    status = str(decision.get("status") or STATUS_UNKNOWN).strip()
+    source = str(decision.get("source") or "").strip() \
+        or status_source_for(decision, asof)
+    return status, source
+
+
+def _call_official(resolver, codice_redaz, data_gu, data_vigenza):
+    """调注入的官方通道 → 判定字典。
+
+    接受两种形态：可调用对象 `resolver(codice, data_gu, data_vigenza)`，
+    或带 `status_for(...)` 的对象（如 `it_official.NormattivaClient`）。
+    """
+    fn = getattr(resolver, "status_for", None)
+    if callable(fn):
+        return fn(codice_redaz, data_gu, data_vigenza)
+    if callable(resolver):
+        return resolver(codice_redaz, data_gu, data_vigenza)
+    raise TypeError("official_resolver 既不是可调用对象，也没有 status_for")
+
+
+def _data_gu_from_eli(eli):
+    """从卡上 `ACT_ELI` 取《官方公报》日期（`eli/id/1990/08/18/…` ⇒
+    `1990-08-18`）——取件参数之一，取不到返回空串。"""
+    m = re.search(r"(?:^|/)eli/id/(\d{4})/(\d{2})/(\d{2})/", str(eli or ""))
+    if m:
+        return "%s-%s-%s" % m.groups()
+    return ""
+

@@ -566,7 +566,8 @@ class TestBuild(unittest.TestCase):
 
     def test_build_failure_is_nonzero(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = make_project(tmp, build="false")
+            # 「命令跑失败」那条路：POSIX 用 false，Windows 用 cmd 的 exit 1。
+            root = make_project(tmp, build=("exit 1" if os.name == "nt" else "false"))
             p = run(["build", str(root)])
             self.assertEqual(p.returncode, 1)
             self.assertIn("构建失败", p.stdout)

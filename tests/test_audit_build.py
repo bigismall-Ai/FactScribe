@@ -87,6 +87,16 @@ def write_engine(directory: Path, mode: str) -> Path:
     return path
 
 
+def _shell_build(posix: str, windows: str) -> str:
+    """build 命令的平台形状。
+
+    POSIX 上是 `sh -c '<脚本>'`；Windows 上 subprocess 的 shell=True 就是
+    cmd.exe，直接用 cmd 的写法（>&2 要写成 1>&2，; 要写成 &）。
+    测的是「配置里给了命令就照跑」这条路径，不是「这台机器上装了 sh」。
+    """
+    return windows if os.name == "nt" else "sh -c '%s'" % posix
+
+
 def make_project(tmp, build="", tex=EN_TEX) -> Path:
     """最小 v1 项目：一条 fact、干净正文、可审计的人签清单。"""
     root = Path(tmp) / "proj"
@@ -193,7 +203,8 @@ class AuditBuildTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             engine = write_engine(Path(tmp) / "bin", "ok")
             log = Path(tmp) / "calls.log"
-            root = make_project(tmp, build="sh -c 'echo shell-built > built.txt'")
+            root = make_project(tmp, build=_shell_build(
+                "echo shell-built > built.txt", "echo shell-built > built.txt"))
             code, data, _ = run_json(["audit", str(root), "--build", "--json"],
                                      env={"PATH": str(engine.parent) + os.pathsep
                                           + os.environ.get("PATH", ""),
@@ -206,7 +217,7 @@ class AuditBuildTest(unittest.TestCase):
     def test_audit_build_shell_failure_aborts_with_exit_1(self):
         """project.build 非空且失败：退出码沿用 build 的 1。"""
         with tempfile.TemporaryDirectory() as tmp:
-            root = make_project(tmp, build="sh -c 'exit 9'")
+            root = make_project(tmp, build=_shell_build("exit 9", "exit 9"))
             code, data, _ = run_json(["audit", str(root), "--build", "--json"])
             self.assertEqual(code, 1, data)
             self.assertEqual(data["build"]["ok"], False)
@@ -216,8 +227,9 @@ class AuditBuildTest(unittest.TestCase):
         """project.build 败在字体上：闸门用批 120 的临时副本兜底，不改项目 .tex。"""
         with tempfile.TemporaryDirectory() as tmp:
             engine = write_engine(Path(tmp) / "bin", "ok")
-            root = make_project(
-                tmp, build="sh -c 'echo CTeX fontset fandol could not be found >&2; exit 1'")
+            root = make_project(tmp, build=_shell_build(
+                "echo CTeX fontset fandol could not be found >&2; exit 1",
+                "echo CTeX fontset fandol could not be found 1>&2 & exit 1"))
             before = (root / "main.tex").read_bytes()
             code, data, _ = run_json(
                 ["audit", str(root), "--build", "--json"],

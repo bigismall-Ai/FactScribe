@@ -19,6 +19,11 @@ sys.path.insert(0, str(ROOT))
 
 import factscribe  # noqa: E402
 
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 CLI_ROOTS = str(ROOT)
 
 
@@ -133,7 +138,7 @@ def make_project(tmp, facts=FACTS, sections=None, bib="", build="",
 
 def run(args, cwd=None):
     return subprocess.run([sys.executable, "-m", "factscribe"] + args,
-                          capture_output=True, text=True,
+                          capture_output=True, text=True, encoding="utf-8",
                           cwd=cwd or CLI_ROOTS)
 
 

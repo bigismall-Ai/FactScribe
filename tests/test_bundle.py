@@ -125,10 +125,10 @@ def make_project(root: Path) -> Path:
 def run_cli(*args: str) -> subprocess.CompletedProcess:
     # 环境里已经有 PYTHONPATH 时，`dict(**environ, PYTHONPATH=…)` 会抛
     #「got multiple values for keyword argument」——先复制再覆盖。
-    env = dict(os.environ)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
     env["PYTHONPATH"] = str(ROOT)
     return subprocess.run([sys.executable, "-m", "factscribe", *args],
-                          cwd=str(ROOT), env=env, capture_output=True, text=True)
+                          cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8")
 
 
 class BundleBase(unittest.TestCase):

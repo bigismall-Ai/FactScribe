@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,12 @@ from factscribe.style import analyze, load_style_rules  # noqa: E402
 from factscribe.terms import (DEFAULT_GLOSSARY_PATH, DEFAULT_PAPER_PATH,  # noqa: E402
                               DEFAULT_WORKSPACE_PATH, key_of, load_glossary,
                               normalize_surface, parse_glossary)
+
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 
 PROJECT_TOML = """[project]
 title = "t"
@@ -542,13 +549,13 @@ class TestImportScript(unittest.TestCase):
             cmd = [sys.executable, str(ROOT / "scripts" / "import-terms.py"),
                    "--source", str(src), "--out", str(out)]
             first = subprocess.run(cmd, cwd=str(ROOT), capture_output=True,
-                                   text=True)
+                                   text=True, encoding="utf-8")
             self.assertEqual(first.returncode, 0, first.stderr)
             text = out.read_text(encoding="utf-8")
             self.assertIn("exemplar", text)
             self.assertIn("示例", text)
             second = subprocess.run(cmd, cwd=str(ROOT), capture_output=True,
-                                    text=True)
+                                    text=True, encoding="utf-8")
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertEqual(out.read_text(encoding="utf-8"), text)
             parsed = parse_glossary(text)
@@ -583,7 +590,7 @@ class TestImportGlossaryScript(unittest.TestCase):
                    str(ROOT / "scripts" / "import-glossary.py"),
                    "--source", str(src), "--out", str(out)]
             first = subprocess.run(cmd, cwd=str(ROOT), capture_output=True,
-                                   text=True)
+                                   text=True, encoding="utf-8")
             self.assertEqual(first.returncode, 0, first.stderr)
             text = out.read_text(encoding="utf-8")
             glossary = parse_glossary(text)
@@ -595,7 +602,7 @@ class TestImportGlossaryScript(unittest.TestCase):
             self.assertEqual(glossary.canonical_of("对象存储"), "对象存储")
             self.assertIsNone(glossary.canonical_of("指针／对象存储"))
             second = subprocess.run(cmd, cwd=str(ROOT), capture_output=True,
-                                    text=True)
+                                    text=True, encoding="utf-8")
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertEqual(out.read_text(encoding="utf-8"), text)
 
@@ -607,7 +614,7 @@ class TestImportGlossaryScript(unittest.TestCase):
                    "--source", str(Path(tmp) / "missing.md"),
                    "--out", str(out)]
             result = subprocess.run(cmd, cwd=str(ROOT), capture_output=True,
-                                    text=True)
+                                    text=True, encoding="utf-8")
             self.assertEqual(result.returncode, 0)
             self.assertIn("跳过", result.stdout)
             self.assertFalse(out.exists())

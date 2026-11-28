@@ -70,13 +70,13 @@ def sha(path: Path) -> str:
 
 
 def run(args, cache=None):
-    env = dict(os.environ)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
     env.pop("HTTPS_PROXY", None)
     env.pop("https_proxy", None)
     if cache is not None:
         env["FACTSCRIBE_FONT_CACHE"] = str(cache)
     return subprocess.run([sys.executable, "-m", "factscribe"] + args,
-                          capture_output=True, text=True, cwd=str(ROOT),
+                          capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT),
                           env=env)
 
 

@@ -22,8 +22,8 @@ sys.path.insert(0, str(ROOT))
 def run(*args):
     return subprocess.run(
         [sys.executable, "-m", "factscribe", *args],
-        capture_output=True, text=True, cwd=str(ROOT),
-        env=dict(os.environ, PYTHONPATH=str(ROOT)))
+        capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT),
+        env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT)))
 
 
 def new_project(tmp: Path) -> Path:

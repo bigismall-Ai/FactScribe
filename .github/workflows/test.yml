@@ -100,6 +100,13 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.12"]
+    env:
+      # 控制台通道钉 UTF-8：runner 是 en-US（ACP=1252），本地编码装不下中文——
+      # 子进程吐的中文会变成问号，断言比的就是问号。测试自己也会逐个 helper 钉
+      # （tests/ 里 PYTHONIOENCODING="utf-8" ＋ encoding="utf-8"，与
+      # tests/test_prescription.py、tests/test_console_encoding.py 同一口径）；
+      # 这里再钉一次是为了让 runner 的**日志本身**可读（否则报错信息全是问号）。
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
 

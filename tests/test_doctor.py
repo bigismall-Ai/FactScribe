@@ -27,14 +27,14 @@ LEVELS = {"ok", "warn", "fail"}
 
 
 def run(*args, env_extra=None, path=None):
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     if env_extra:
         env.update(env_extra)
     if path is not None:
         env["PATH"] = str(path)
     return subprocess.run(
         [sys.executable, "-m", "factscribe", *args],
-        capture_output=True, text=True, cwd=str(ROOT), env=env)
+        capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT), env=env)
 
 
 def snapshot(root: Path) -> dict[str, bytes]:

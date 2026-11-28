@@ -61,8 +61,8 @@ confidence = "high"
 def run(*args, cwd=None):
     return subprocess.run(
         [sys.executable, "-m", "factscribe", *args],
-        capture_output=True, text=True, cwd=str(cwd or ROOT),
-        env=dict(os.environ, PYTHONPATH=str(ROOT)))
+        capture_output=True, text=True, encoding="utf-8", cwd=str(cwd or ROOT),
+        env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT)))
 
 
 def new_project(tmp: str) -> Path:

@@ -45,12 +45,12 @@ x = "——"
 
 
 def run_cli(cwd, *args, stdin=None):
-    env = dict(os.environ)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
     env["PYTHONPATH"] = str(ROOT) + (
         os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     return subprocess.run(
         [sys.executable, "-m", "factscribe", *args],
-        cwd=str(cwd), capture_output=True, text=True, env=env, input=stdin)
+        cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", env=env, input=stdin)
 
 
 def style_doc(tmp: Path, text: str, name: str = "doc.md", *extra: str):

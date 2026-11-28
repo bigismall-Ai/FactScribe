@@ -51,10 +51,10 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def run(args, cwd=None, **kw):
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     cmd = [sys.executable, "-m", "factscribe", *args]
     return subprocess.run(cmd, cwd=str(cwd or ROOT), env=env,
-                          capture_output=True, text=True, **kw)
+                          capture_output=True, text=True, encoding="utf-8", **kw)
 
 
 def parse_manifest(path: Path) -> list[tuple[str, str, int]]:

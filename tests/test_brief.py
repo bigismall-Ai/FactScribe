@@ -75,10 +75,10 @@ GLOSSARY_TSV = """canonical\taliases(en)\taliases(cn)\tcategory\tblocked(cn)
 
 
 def cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     return subprocess.run(
         [sys.executable, "-m", "factscribe", *args],
-        cwd=str(cwd or ROOT), env=env, capture_output=True, text=True)
+        cwd=str(cwd or ROOT), env=env, capture_output=True, text=True, encoding="utf-8")
 
 
 def write(path: Path, text: str) -> None:

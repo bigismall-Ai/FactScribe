@@ -114,11 +114,11 @@ def make_disk(root: Path, *, facts: str = FACTS_TOML, bib: str = BIB,
 
 
 def run_mirror(disk_a: Path, disk_b: Path, *extra: str):
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     cmd = [sys.executable, "-m", "factscribe", "mirror-check",
            str(disk_a), str(disk_b), *extra]
     return subprocess.run(cmd, cwd=str(ROOT), env=env,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
 
 
 class MirrorFixture(unittest.TestCase):
@@ -365,9 +365,9 @@ class TestStructureErrors(MirrorFixture):
 
     def test_cli_exit_2_on_usage_error(self):
         """参数给少了 → 用法错 exit 2。"""
-        env = dict(os.environ, PYTHONPATH=str(ROOT))
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
         proc = subprocess.run([sys.executable, "-m", "factscribe", "mirror-check"],
-                              cwd=str(ROOT), env=env, capture_output=True, text=True)
+                              cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
 
 

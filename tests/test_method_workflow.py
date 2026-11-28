@@ -11,7 +11,12 @@ from pathlib import Path
 # 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
 # 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
 # （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
-os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+#
+# 这里是**显式赋值**而不是 setdefault：setdefault 的语义是「没有才设」，父进程
+# 已经是 cp1252 时它不生效（真机 cp1252 档实测），子进程就按 cp1252 吐中文、
+# 父进程按 utf-8 解 → 解码炸 → stdout 变 None → json.loads(None) 报 TypeError。
+# 显式赋值后无论环境原本是什么，子进程通道一律 UTF-8，与机器 locale 无关。
+os.environ["PYTHONIOENCODING"] = "utf-8"
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "examples" / "method-workflows" / "draft-facts.py"

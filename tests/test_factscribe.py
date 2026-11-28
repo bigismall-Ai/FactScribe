@@ -6,6 +6,7 @@
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -18,7 +19,22 @@ sys.path.insert(0, str(ROOT))
 
 import factscribe  # noqa: E402
 
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 CLI_ROOTS = str(ROOT)
+
+
+def _toml_escape(value) -> str:
+    """TOML 基本字符串（带引号）：JSON 的转义集是 TOML 基本串的子集。
+
+    Windows 路径里的反斜杠不转义就不是合法 TOML——配置直接解析失败
+    （exit 2），那跟被测的判据没关系。产品的 factscribe/report.py 也这么写。
+    """
+    return json.dumps(str(value), ensure_ascii=False)
+
 
 BIB_OK = """@inproceedings{chen2023,
   title = {A Paper},
@@ -122,7 +138,7 @@ def make_project(tmp, facts=FACTS, sections=None, bib="", build="",
 
 def run(args, cwd=None):
     return subprocess.run([sys.executable, "-m", "factscribe"] + args,
-                          capture_output=True, text=True,
+                          capture_output=True, text=True, encoding="utf-8",
                           cwd=cwd or CLI_ROOTS)
 
 
@@ -231,8 +247,10 @@ class TestBadSourcePathWording(unittest.TestCase):
             root = make_project(tmp, facts=FACTS, bib=BIB_OK,
                                 sections={"a.tex": "正文没有任何数字\n"})
             f = root / "facts" / "f.toml"
+            # TOML 基本字符串：Windows 的绝对路径要转义，否则配置解析失败
+            # （exit 2），那条红跟被测的判据无关。
             f.write_text(f.read_text(encoding="utf-8").replace(
-                'source = "results/raw.md"', 'source = "%s"' % src),
+                'source = "results/raw.md"', 'source = %s' % _toml_escape(src)),
                 encoding="utf-8")
             return run_json(["audit", str(root), "--json"])
 
@@ -243,7 +261,9 @@ class TestBadSourcePathWording(unittest.TestCase):
         return msgs[0]
 
     def test_absolute_path_message_has_no_duplicate(self):
-        code, data = self._audit_with_source("/etc/hosts")
+        # 绝对路径按**本平台**给：Windows 上 "/etc/hosts" 只是带根的相对路径
+        # （is_absolute() 为假），会落到「越出 source_root」那条分支去。
+        code, data = self._audit_with_source(os.path.abspath("/etc/hosts"))
         msg = self._message(data)
         self.assertEqual(msg.count("绝对路径"), 1, msg)
         self.assertNotIn("绝对路径/绝对路径", msg)
@@ -540,14 +560,19 @@ class TestMatrix(unittest.TestCase):
 class TestBuild(unittest.TestCase):
     def test_build_runs_command(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = make_project(tmp, build="sh -c 'echo built > out.txt'")
+            # 「配置里给了 build 命令就照跑」——命令得是本平台 shell 真跑得起来
+            # 的形状：POSIX 是 sh -c；Windows 上 shell=True 就是 cmd.exe。
+            build_cmd = ("echo built > out.txt" if os.name == "nt"
+                         else "sh -c 'echo built > out.txt'")
+            root = make_project(tmp, build=build_cmd)
             code, data = run_json(["build", str(root), "--json"])
             self.assertEqual(code, 0, data)
             self.assertTrue((root / "out.txt").is_file())
 
     def test_build_failure_is_nonzero(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = make_project(tmp, build="false")
+            # 「命令跑失败」那条路：POSIX 用 false，Windows 用 cmd 的 exit 1。
+            root = make_project(tmp, build=("exit 1" if os.name == "nt" else "false"))
             p = run(["build", str(root)])
             self.assertEqual(p.returncode, 1)
             self.assertIn("构建失败", p.stdout)
@@ -993,7 +1018,7 @@ confidence = "high"
                 link.symlink_to(src)
         (root / "factscribe.toml").write_text(
             '[project]\ntitle = "t"\nsections = "sections/*.tex"\nfacts = "facts/*.toml"\n'
-            'bib = "refs.bib"\nbuild = ""\nsource_root = "%s"\n' % base,
+            'bib = "refs.bib"\nbuild = ""\nsource_root = %s\n' % _toml_escape(base),
             encoding="utf-8")
         _write_manifest(root, {"data/raw.md": digest})
         return root

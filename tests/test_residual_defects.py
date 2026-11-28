@@ -106,10 +106,10 @@ def make_project(tmp, facts, sections, results_text, build=""):
 
 
 def run(args, env=None):
-    e = dict(os.environ)
+    e = dict(os.environ, PYTHONIOENCODING="utf-8")
     e.update(env or {})
     return subprocess.run([sys.executable, "-m", "factscribe"] + args,
-                          capture_output=True, text=True, cwd=str(ROOT), env=e)
+                          capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT), env=e)
 
 
 def audit(root):

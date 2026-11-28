@@ -39,7 +39,21 @@ from factscribe.term_suggest import (add_from_tsv, render_tsv,  # noqa: E402
                                      suggest)
 from factscribe.terms import parse_glossary  # noqa: E402
 
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 EMPTY_GLOSSARY = ("canonical\taliases(en)\taliases(cn)\tcategory\tblocked(cn)\n")
+
+
+def _toml_escape(value) -> str:
+    """TOML 基本字符串（带引号）：JSON 的转义集是 TOML 基本串的子集。
+
+    Windows 路径里的反斜杠不转义就不是合法 TOML——配置直接解析失败
+    （exit 2），那跟被测的判据没关系。产品的 factscribe/report.py 也这么写。
+    """
+    return json.dumps(str(value), ensure_ascii=False)
 
 ZH_CORPUS = {
     "a.md": """# 第一节
@@ -347,7 +361,8 @@ class TestTermsAdd(CorpusCase):
         add_from_tsv(self._candidates(), ["剂量反应曲线"],
                      glossary_path=glossary)
         rules = self.root / "style-rules.toml"
-        rules.write_text('term_glossary = "%s"\n' % glossary, encoding="utf-8")
+        rules.write_text('term_glossary = %s\n' % _toml_escape(glossary),
+                         encoding="utf-8")
         doc = self.root / "doc.md"
         doc.write_text("# 甲\n\n剂量反应曲线是核心指标。\n", encoding="utf-8")
         proc = run_cli(self.root, "style", "--doc", "doc.md",
@@ -546,7 +561,7 @@ def run_cli(cwd, *args, stdin=None):
         os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     return subprocess.run(
         [sys.executable, "-m", "factscribe", *args],
-        cwd=str(cwd), capture_output=True, text=True, env=env, input=stdin)
+        cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", env=env, input=stdin)
 
 
 if __name__ == "__main__":

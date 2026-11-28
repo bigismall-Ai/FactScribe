@@ -244,6 +244,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
     server_version = "FactScribeWorkbench/1"
     index: ProjectIndex  # 由 create_server 注入
 
+    #: 本轮请求的请求体是否已经被读走（读走了就不能再排空）。
+    _body_consumed = False
+
+    def parse_request(self):
+        """每个请求重置「请求体读走了没有」——连接复用时不能沿用上一轮。"""
+        self._body_consumed = False
+        return super().parse_request()
+
     # ---- 基础输出 ----
 
     def log_message(self, fmt, *args):  # noqa: D102 - 安静一点
@@ -265,6 +273,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
 
     def _error(self, code: int, message: str, err_code: str = "",
                err_params: dict | None = None) -> None:
+        # 回错误响应前先把请求体读干净（理由见 _drain_body）。
+        self._drain_body()
         # err_code＝机器可读的错因（展示层据此翻语言）；code 仍是 HTTP 状态。
         # err_params＝那些文案的槽位取值（key ＋ params 那套）。
         payload = {"ok": False, "error": message, "code": code}
@@ -1334,12 +1344,39 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
 
     # ---- 原始请求体 ----
 
+    def _drain_body(self) -> None:
+        """把请求体读干净再回错误响应。
+
+        不读就回 403/404 的话，连接上留着没收完的请求体。Windows 关掉
+        这样一个连接发的是 RST 而不是 FIN，客户端正在写的 body 就被打断
+        ——它拿到的是 ConnectionAbortedError（WinError 10053），而不是
+        它该拿到的 403。Linux 上关连接的时机不同，所以那边看不出来。
+        （同一口径：factscribe/serve.py 的 _drain_body。）
+
+        已经读走过的请求体不再排空（再读一次会等一个永远不来的字节）。
+        """
+        if self._body_consumed:
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except (TypeError, ValueError):
+            return
+        remaining = min(length, 8 * 1024 * 1024) if length > 0 else 0
+        while remaining > 0:
+            chunk = self.rfile.read(min(65536, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+        self._body_consumed = True
+
     def _raw_body(self) -> bytes:
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except (TypeError, ValueError):
             length = 0
-        return self.rfile.read(length) if length > 0 else b""
+        raw = self.rfile.read(length) if length > 0 else b""
+        self._body_consumed = True
+        return raw
 
     def _body(self) -> dict:
         try:
@@ -1347,6 +1384,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         except (TypeError, ValueError):
             length = 0
         raw = self.rfile.read(length) if length > 0 else b""
+        self._body_consumed = True
         if not raw:
             return {}
         try:

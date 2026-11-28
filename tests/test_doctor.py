@@ -27,14 +27,14 @@ LEVELS = {"ok", "warn", "fail"}
 
 
 def run(*args, env_extra=None, path=None):
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     if env_extra:
         env.update(env_extra)
     if path is not None:
         env["PATH"] = str(path)
     return subprocess.run(
         [sys.executable, "-m", "factscribe", *args],
-        capture_output=True, text=True, cwd=str(ROOT), env=env)
+        capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT), env=env)
 
 
 def snapshot(root: Path) -> dict[str, bytes]:
@@ -141,8 +141,18 @@ class DoctorTest(unittest.TestCase):
         cache.mkdir()
         fakebin = self.tmp / "bin"
         fakebin.mkdir()  # PATH 里什么都没有：fc-match 也不存在
+        # Windows 上还有第二条找字体的路：系统字体目录（SystemRoot/Fonts、
+        # LOCALAPPDATA/Microsoft/Windows/Fonts）——它**不看 PATH**，所以「清空
+        # PATH」造不出「一台没有中文字体的机器」：真机上确实有 msyh.ttc，
+        # 这一例会假红（fonts 判 ok 而不是 warn）。把这两个根也指到空目录，
+        # 前提才在所有平台上都成立。
+        nofonts = self.tmp / "no-system-fonts"
+        nofonts.mkdir()
         r, data = self._json(str(zh), env_extra={
-            "FACTSCRIBE_FONT_CACHE": str(cache)}, path=fakebin)
+            "FACTSCRIBE_FONT_CACHE": str(cache),
+            "SystemRoot": str(nofonts),
+            "WINDIR": str(nofonts),
+            "LOCALAPPDATA": str(nofonts)}, path=fakebin)
         self.assertEqual(r.returncode, 0, r.stderr)
         by_name = {c["name"]: c for c in data["checks"]}
         self.assertEqual(by_name["fonts"]["level"], "warn")

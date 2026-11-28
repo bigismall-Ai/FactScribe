@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -21,8 +22,8 @@ sys.path.insert(0, str(ROOT))
 def run(*args):
     return subprocess.run(
         [sys.executable, "-m", "factscribe", *args],
-        capture_output=True, text=True, cwd=str(ROOT),
-        env=dict(os.environ, PYTHONPATH=str(ROOT)))
+        capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT),
+        env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT)))
 
 
 def new_project(tmp: Path) -> Path:
@@ -37,7 +38,9 @@ def set_key(project: Path, key: str, value: str) -> None:
     lines = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("%s =" % key):
-            line = '%s = "%s"' % (key, value)
+            # TOML 基本字符串：Windows 的绝对路径要转义，否则配置解析失败
+            # （exit 2），那条红跟被测的判据无关。
+            line = "%s = %s" % (key, json.dumps(str(value), ensure_ascii=False))
         lines.append(line)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -73,7 +76,9 @@ class ConfigPathTest(unittest.TestCase):
     def test_absolute_sections_is_a_config_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = new_project(Path(tmp))
-            set_key(project, "sections", "/tmp/*.tex")
+            # 绝对路径要按**本平台**给：Windows 上 "/tmp/*.tex" 只是带根的
+            # 相对路径（is_absolute() 为假），产品会落到另一条报错分支。
+            set_key(project, "sections", os.path.abspath("/tmp/*.tex"))
             proc = run("audit", str(project))
             self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
             self.assertIn("sections", proc.stderr)

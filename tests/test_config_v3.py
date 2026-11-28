@@ -15,8 +15,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import os
 from factscribe.config import (ConfigError, load_config, load_facts,  # noqa: E402
+
                                load_sections)
+
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 CLI_ROOTS = str(ROOT)
 
@@ -48,7 +55,6 @@ bib = "refs.bib"
 root_tex = "ignored.tex"
 """
 
-
 def make_v3(root: Path, toml_text: str = V3_TOML) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     (root / "factscribe.toml").write_text(toml_text, encoding="utf-8")
@@ -58,7 +64,6 @@ def make_v3(root: Path, toml_text: str = V3_TOML) -> Path:
     (root / "sections").mkdir(exist_ok=True)
     (root / "sections" / "body.tex").write_text("plain text\n", encoding="utf-8")
     return root
-
 
 class TestV3ProjectConfig(unittest.TestCase):
     def test_v3_fields_loaded(self):
@@ -144,10 +149,9 @@ class TestV3ProjectConfig(unittest.TestCase):
                                            "factscribe-project/4.0"))
             p = subprocess.run(
                 [sys.executable, "-m", "factscribe", "check", str(root)],
-                capture_output=True, text=True, cwd=CLI_ROOTS)
+                capture_output=True, text=True, encoding="utf-8", cwd=CLI_ROOTS)
             self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
             self.assertIn("schema", p.stderr)
-
 
 class TestV1Unchanged(unittest.TestCase):
     def test_v1_project_table_still_wins(self):
@@ -170,7 +174,6 @@ class TestV1Unchanged(unittest.TestCase):
             with self.assertRaises(ConfigError) as ctx:
                 load_config(root)
             self.assertIn("[project]", str(ctx.exception))
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -129,10 +129,10 @@ def _fonts_check(cfg: Config | None) -> dict:
     font = find_cjk_font()
     if font is not None:
         return _check("fonts", "中文字体", LEVEL_OK,
-                      "系统字体可用（fc-match 命中 %s），编译失败时会用它兜底" % font)
+                      "系统字体可用（%s），编译失败时会用它兜底" % font)
     return _check(
         "fonts", "中文字体", LEVEL_WARN,
-        "中文项目，但 Fandol 缓存缺失、系统也没有 fc-match 能找到的中文字体",
+        "中文项目，但 Fandol 缓存缺失、系统里也找不到可用的中文字体",
         fix="python3 -m factscribe fonts --fetch")
 
 

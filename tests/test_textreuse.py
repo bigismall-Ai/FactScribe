@@ -76,11 +76,11 @@ def write_side(root: Path, name: str, docs: dict) -> Path:
 
 
 def run_textreuse(dir_a, dir_b, *extra):
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     cmd = [sys.executable, "-m", "factscribe", "textreuse",
            str(dir_a), str(dir_b), *extra]
     return subprocess.run(cmd, cwd=str(ROOT), env=env,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
 
 
 class TextReuseFixture(unittest.TestCase):
@@ -186,8 +186,12 @@ class PlantedOverlap(TextReuseFixture):
         b = self.side("B", {"sub/dir/b1.md": "# B\n\n" + PLANTED + ".\n"})
         result = textreuse.scan(a, b)
         self.assertEqual(result.exit_code, 1)
-        self.assertEqual(result.segments[0].a_file, "deep/nest/a1.md")
-        self.assertEqual(result.segments[0].b_file, "sub/dir/b1.md")
+        # 相对路径按**本平台的分隔符**比（Windows 上是反斜杠）：产品给的是
+        # `str(path.relative_to(root))`，那是本机的形状，不是 POSIX 的形状。
+        self.assertEqual(result.segments[0].a_file,
+                         str(Path("deep", "nest", "a1.md")))
+        self.assertEqual(result.segments[0].b_file,
+                         str(Path("sub", "dir", "b1.md")))
 
 
 # --------------------------------------------------------------------------
@@ -480,8 +484,8 @@ class UsageErrors(TextReuseFixture):
 
     def test_cli_exit_2_on_usage_error(self):
         proc = subprocess.run([sys.executable, "-m", "factscribe", "textreuse"],
-                              cwd=str(ROOT), capture_output=True, text=True,
-                              env=dict(os.environ, PYTHONPATH=str(ROOT)))
+                              cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
+                              env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT)))
         self.assertEqual(proc.returncode, 2)
 
     def test_cli_exit_2_on_bad_n(self):

@@ -17,6 +17,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from _fake_engine import write_fake_engine  # noqa: E402
 
 FANDOL = (
     "FandolSong-Regular.otf",
@@ -31,21 +34,6 @@ ZH_TEX = (
     "你好，10/16。\n"
     "\\end{document}\n"
 )
-
-FAKE_ENGINE = r"""#!/bin/sh
-# 假 tectonic：main.tex 还带 fontset=fandol 就报字体错；否则写一个 2 页 PDF。
-if grep -q "fontset=fandol" main.tex 2>/dev/null; then
-  echo "error: CTeX fontset 'fandol' could not be found" >&2
-  exit 1
-fi
-printf '%%PDF-1.4\n' > main.pdf
-printf '1 0 obj << /Type /Pages /Count 2 >> endobj\n' >> main.pdf
-printf '2 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf '3 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf 'trailer << /Root 1 0 R >>\n%%%%EOF\n' >> main.pdf
-exit 0
-"""
-
 
 def make_zip(path: Path, fonts=FANDOL, extra=None, nested=True):
     """造一个与 CTAN 包同形的 zip：字体在深层目录，许可文本在包根。"""
@@ -73,11 +61,8 @@ def make_project(tmp: Path):
 
 
 def write_engine(directory: Path) -> Path:
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / "fake-tectonic"
-    path.write_text(FAKE_ENGINE, encoding="utf-8")
-    path.chmod(0o755)
-    return path
+    """假 tectonic 引擎（平台中立：Windows 上落成 .cmd 启动器，见 _fake_engine）。"""
+    return write_fake_engine(directory, "font_then_ok", pages=2, log="", fail="lines30")
 
 
 def sha(path: Path) -> str:
@@ -85,13 +70,13 @@ def sha(path: Path) -> str:
 
 
 def run(args, cache=None):
-    env = dict(os.environ)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
     env.pop("HTTPS_PROXY", None)
     env.pop("https_proxy", None)
     if cache is not None:
         env["FACTSCRIBE_FONT_CACHE"] = str(cache)
     return subprocess.run([sys.executable, "-m", "factscribe"] + args,
-                          capture_output=True, text=True, cwd=str(ROOT),
+                          capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT),
                           env=env)
 
 

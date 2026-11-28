@@ -113,10 +113,10 @@ DENSE = "\\section{Measurement}\n\n" + " ".join(
 
 
 def cli(*args: str) -> subprocess.CompletedProcess:
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     return subprocess.run(
         [sys.executable, "-m", "factscribe", *args],
-        cwd=str(ROOT), env=env, capture_output=True, text=True)
+        cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8")
 
 
 def cli_json(*args: str) -> tuple[subprocess.CompletedProcess, dict]:
@@ -290,7 +290,8 @@ class TestEvidenceDropped(EvidenceCase):
 
     def test_dropped_does_not_need_evidence_declaration(self):
         before, after = self.make_pair(SECTION_B1_ONLY)
-        self.assertNotIn("[evidence]", (after / "factscribe.toml").read_text())
+        self.assertNotIn("[evidence]",
+                         (after / "factscribe.toml").read_text(encoding="utf-8"))
         result = analyze(
             load_config(after),
             load_sections(load_config(after)),

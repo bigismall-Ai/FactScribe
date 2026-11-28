@@ -38,6 +38,11 @@ from factscribe.scaffold import (add_fact, ledger_naming, prepare_fact,  # noqa:
 from factscribe.workbench.readings import fact_form  # noqa: E402
 from factscribe.workbench.server import create_server  # noqa: E402
 
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 MINIMAL = ROOT / "examples" / "minimal"
 
 CJK_RE = re.compile(r"[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]")
@@ -128,7 +133,9 @@ class LedgerTargetTests(unittest.TestCase):
                          "LEDGER_NOT_IN_GLOB_DIR")
 
     def test_absolute_and_parent_paths_are_refused(self):
-        for ledger in ("/tmp/evil.toml", "../evil.toml"):
+        # 绝对路径按**本平台**给：Windows 上 "/tmp/evil.toml" 只是带根的
+        # 相对路径（is_absolute() 为假），会落到「不在 glob 里」那条分支。
+        for ledger in (os.path.abspath("/tmp/evil.toml"), "../evil.toml"):
             with self.assertRaises(ConfigError) as ctx:
                 prepare_fact(self.disk, fid="Z1", claim="c", value="10/16",
                              source="results/r.md", ledger=ledger)
@@ -328,7 +335,7 @@ class LedgerEntryPointTests(unittest.TestCase):
              str(self.disk), "--id", "Z9", "--claim", "开臂解出",
              "--value", "10/16", "--source", "results/r.md",
              "--locator", "二", "--ledger", "facts/b_pilot.toml", "--json"],
-            cwd=str(ROOT), env=env, capture_output=True, text=True)
+            cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         payload = json.loads(proc.stdout)
         self.assertEqual(payload["ledger"], "facts/b_pilot.toml")

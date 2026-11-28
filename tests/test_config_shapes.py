@@ -20,7 +20,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import os
 from factscribe.config import ConfigError, load_config, load_sections  # noqa: E402
+
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 CLI_ROOTS = str(ROOT)
 
@@ -164,7 +170,7 @@ class TestDefaultsAndErrors(unittest.TestCase):
             self.assertIn("sections", str(ctx.exception))
             p = subprocess.run([sys.executable, "-m", "factscribe", "audit",
                                 str(root), "--json"],
-                               capture_output=True, text=True, cwd=CLI_ROOTS)
+                               capture_output=True, text=True, encoding="utf-8", cwd=CLI_ROOTS)
             self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
             self.assertIn("root_tex", p.stdout)
 
@@ -178,7 +184,7 @@ class TestDefaultsAndErrors(unittest.TestCase):
             self.assertIn("colour", fields)
             p = subprocess.run([sys.executable, "-m", "factscribe", "audit",
                                 str(root), "--json"],
-                               capture_output=True, text=True, cwd=CLI_ROOTS)
+                               capture_output=True, text=True, encoding="utf-8", cwd=CLI_ROOTS)
             data = json.loads(p.stdout)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             got = {w.get("field") for w in data["config_warnings"]}
@@ -194,7 +200,7 @@ class TestLiveTextBinding(unittest.TestCase):
     def _run(self, root: Path) -> dict:
         p = subprocess.run([sys.executable, "-m", "factscribe", "audit",
                             str(root), "--json"],
-                           capture_output=True, text=True, cwd=CLI_ROOTS)
+                           capture_output=True, text=True, encoding="utf-8", cwd=CLI_ROOTS)
         return json.loads(p.stdout)
 
     def test_marker_inside_macro_definition_is_not_live(self):

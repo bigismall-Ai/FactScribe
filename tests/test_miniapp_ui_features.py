@@ -14,6 +14,7 @@ r"""三件用户诉求的守门测试：章节名／论文标题、右栏可拖�
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -22,6 +23,11 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -40,6 +46,13 @@ CHROME_CANDIDATES = [
     "/usr/bin/google-chrome",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
+    # Windows：Chrome 装在 Program Files（或 x86），也有装进用户目录的。
+    # 候选表里原来只有 POSIX 形状——Windows 上就算装了 Chrome 也找不到，
+    # 于是那一跑静默跳过。
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google", "Chrome",
+                 "Application", "chrome.exe"),
 ]
 
 #: 这一轮新加的文案键——中英各一条，缺一条就是半中半英。
@@ -80,7 +93,7 @@ def _node_ok() -> bool:
         return False
     try:
         out = subprocess.run([node, "-p", "process.versions.node.split('.')[0]"],
-                             capture_output=True, text=True, timeout=20).stdout.strip()
+                             capture_output=True, text=True, encoding="utf-8", timeout=20).stdout.strip()
     except Exception:
         return False
     try:
@@ -293,7 +306,10 @@ class BrowserFeatureTests(unittest.TestCase):
         cls.url = "http://127.0.0.1:%d/" % server.server_address[1]
         proc = subprocess.run(
             ["node", str(DRIVER), cls.url, "A4"],
-            capture_output=True, text=True, timeout=420, cwd=str(ROOT),
+            # node 的 stdout **永远是 UTF-8**（不管本机控制台是什么编码）：
+            # 按 locale 解会在中文 Windows 上把 stdout 解成 None。
+            capture_output=True, text=True, encoding="utf-8",
+            timeout=420, cwd=str(ROOT),
         )
         cls.raw = proc.stdout.strip()
         try:

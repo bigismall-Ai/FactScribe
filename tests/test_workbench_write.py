@@ -182,7 +182,11 @@ class EditWriteBackTest(WriteBase):
         target = self.root / "sections" / "01-intro.tex"
         os.chmod(target, 0o640)
         wb.atomic_write(target, target.read_text(encoding="utf-8"))
-        self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+        # POSIX 上原子写要把 0640 原样带过去；Windows 没有 POSIX 权限位
+        # ——chmod 只管只读位，stat 报回来的是 0o666（可写）。期望值按平台取，
+        # 不是把断言放宽。
+        expected = 0o666 if os.name == "nt" else 0o640
+        self.assertEqual(target.stat().st_mode & 0o777, expected)
         self.assertEqual(list((self.root / "sections").glob("*.tmp-*")), [])
 
     def test_unbalanced_braces_are_rejected(self):

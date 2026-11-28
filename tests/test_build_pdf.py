@@ -17,7 +17,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 
+from _fake_engine import write_fake_engine  # noqa: E402
 from factscribe.buildpdf import pdf_page_count, rewrite_cjk_font  # noqa: E402
 
 EN_TEX = (
@@ -33,47 +35,9 @@ ZH_TEX = (
     "\\end{document}\n"
 )
 
-FAKE_ENGINE = r"""#!/bin/sh
-# 假 tectonic：按 __MODE__ 决定行为；成功时在 cwd 写一个 3 页 PDF。
-log="${FAKE_LOG:-}"
-if [ -n "$log" ]; then
-  printf '%s\n' "$PWD" >> "$log"
-fi
-mode="__MODE__"
-case "$mode" in
-  ok)
-    ;;
-  font_then_ok)
-    if grep -q "fontset=fandol" main.tex 2>/dev/null; then
-      echo "error: CTeX fontset 'fandol' could not be found" >&2
-      exit 1
-    fi
-    ;;
-  always_fail)
-    i=1
-    while [ "$i" -le 30 ]; do
-      echo "fail line $i" >&2
-      i=$((i + 1))
-    done
-    exit 1
-    ;;
-esac
-printf '%%PDF-1.4\n' > main.pdf
-printf '1 0 obj << /Type /Pages /Count 3 >> endobj\n' >> main.pdf
-printf '2 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf '3 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf '4 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf 'trailer << /Root 1 0 R >>\n%%%%EOF\n' >> main.pdf
-exit 0
-"""
-
-
 def write_engine(directory: Path, mode: str) -> Path:
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / "fake-tectonic"
-    path.write_text(FAKE_ENGINE.replace("__MODE__", mode), encoding="utf-8")
-    path.chmod(0o755)
-    return path
+    """假 tectonic 引擎（平台中立：Windows 上落成 .cmd 启动器，见 _fake_engine）。"""
+    return write_fake_engine(directory, mode, pages=3, log="cwd", fail="lines30")
 
 
 def make_project(tmp, build="", tex=EN_TEX):
@@ -98,11 +62,11 @@ def sha(path: Path) -> str:
 def run(args):
     # 本文件的用例都针对「系统字体兜底」：把 Fandol 缓存指到空目录，
     # 免得开发机上的真实缓存改变字体来源（批 123）。
-    env = dict(os.environ)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
     env["FACTSCRIBE_FONT_CACHE"] = str(
         Path(tempfile.gettempdir()) / "factscribe-test-empty-fandol")
     return subprocess.run([sys.executable, "-m", "factscribe"] + args,
-                          capture_output=True, text=True, cwd=str(ROOT),
+                          capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT),
                           env=env)
 
 
@@ -111,12 +75,23 @@ def run_json(args):
     return p.returncode, json.loads(p.stdout)
 
 
+def _echo_build_cmd(text: str) -> str:
+    """「配置里给了 build 命令就照跑」——命令得是本平台 shell 真跑得起来的形状。
+
+    POSIX：sh -c；Windows：subprocess 的 shell=True 就是 cmd.exe，用它的
+    重定向写法。测的是「照跑」这条路径，不是「这台机器上装了 sh」。
+    """
+    if os.name == "nt":
+        return "echo %s > out.txt" % text
+    return "sh -c 'echo %s > out.txt'" % text
+
+
 class TestShellBuildUnchanged(unittest.TestCase):
     def test_shell_build_path_unchanged(self):
         """project.build 非空：照旧跑 shell，不走自动路径。"""
         with tempfile.TemporaryDirectory() as tmp:
             engine = write_engine(Path(tmp) / "bin", "always_fail")
-            root = make_project(tmp, build="sh -c 'echo built > out.txt'")
+            root = make_project(tmp, build=_echo_build_cmd("built"))
             code, data = run_json(["build", str(root), "--json",
                                    "--engine", str(engine)])
             self.assertEqual(code, 0, data)
@@ -126,7 +101,8 @@ class TestShellBuildUnchanged(unittest.TestCase):
 
     def test_shell_build_failure_keeps_exit_1(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = make_project(tmp, build="false")
+            # 「命令跑失败」那条路：POSIX 用 false，Windows 用 cmd 的 exit 1。
+            root = make_project(tmp, build=("exit 1" if os.name == "nt" else "false"))
             p = run(["build", str(root)])
             self.assertEqual(p.returncode, 1)
             self.assertIn("构建失败", p.stdout)
@@ -134,7 +110,7 @@ class TestShellBuildUnchanged(unittest.TestCase):
     def test_shell_path_ignores_missing_engine(self):
         """非空 build 不碰引擎：引擎不存在也不影响原行为。"""
         with tempfile.TemporaryDirectory() as tmp:
-            root = make_project(tmp, build="sh -c 'echo ok > out.txt'")
+            root = make_project(tmp, build=_echo_build_cmd("ok"))
             code, _data = run_json(["build", str(root), "--json",
                                     "--engine", "/nonexistent/tectonic"])
             self.assertEqual(code, 0)
@@ -275,9 +251,12 @@ class TestCjkFontFallback(unittest.TestCase):
             try:
                 patched = (kept / "project" / "main.tex").read_text(
                     encoding="utf-8")
+                # 注入的字体路径是 **LaTeX 安全形**（正斜杠：反斜杠在
+                # LaTeX 里是转义符），产品侧 buildpdf.rewrite_cjk_font 用
+                # as_posix()——所以期望值也用 posix 形，不跟平台走。
                 self.assertIn(
                     "\\setCJKmainfont[Path=%s/,BoldFont=MyFont.ttf]{MyFont.ttf}"
-                    % font.parent, patched)
+                    % font.parent.as_posix().rstrip("/"), patched)
             finally:
                 shutil.rmtree(kept, ignore_errors=True)
 

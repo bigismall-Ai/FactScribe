@@ -16,6 +16,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -56,7 +61,7 @@ def run_tide(before: Path, after: Path, *extra: str):
     cmd = [sys.executable, "-m", "factscribe", "tide",
            "--before", str(before), "--after", str(after), *extra]
     return subprocess.run(cmd, cwd=str(ROOT), env=env,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
 
 
 def payload(proc) -> dict:

@@ -58,12 +58,12 @@ def codes(result) -> set:
 
 
 def run_style(root: Path, *args: str, json_out: bool = False):
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     cmd = [sys.executable, "-m", "factscribe", "style", str(root), *args]
     if json_out:
         cmd.append("--json")
     return subprocess.run(cmd, cwd=str(ROOT), env=env,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
 
 
 # --------------------------------------------------------------------------
@@ -257,11 +257,11 @@ class TestHeadingMalformedRetired(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "doc.md"
             path.write_text("## Results.\n\nBody sentence.\n", encoding="utf-8")
-            env = dict(os.environ, PYTHONPATH=str(ROOT))
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
             proc = subprocess.run(
                 [sys.executable, "-m", "factscribe", "style", "--doc",
                  "doc.md", "--json"],
-                cwd=tmp, env=env, capture_output=True, text=True)
+                cwd=tmp, env=env, capture_output=True, text=True, encoding="utf-8")
         payload = json.loads(proc.stdout)
         self.assertNotIn("HEADING_MALFORMED",
                          {f["code"] for f in payload["findings"]})

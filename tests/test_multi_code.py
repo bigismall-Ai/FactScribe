@@ -20,7 +20,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import os
 from pathlib import Path
+
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -90,7 +96,7 @@ def make_project(root: Path, body: str, facts: list[dict]) -> Path:
 def audit(root: Path):
     proc = subprocess.run([sys.executable, "-m", "factscribe", "audit",
                            str(root), "--json"],
-                          cwd=str(ROOT), capture_output=True, text=True)
+                          cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
     try:
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:

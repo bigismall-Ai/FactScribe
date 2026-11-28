@@ -22,8 +22,10 @@ def _read(path):
 
 
 def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    # 二进制写：落盘字节＝被哈希的字节（Windows 上文本模式会写 CRLF，
+    # 与「按 LF 字节算出来的哈希」对不上，闸就会正确地报哈希不符）。
+    with open(path, "wb") as fh:
+        fh.write(text.encode("utf-8"))
 
 AKN = """<?xml version="1.0" encoding="UTF-8"?>
 <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
@@ -115,8 +117,10 @@ class TestItalyGate(unittest.TestCase):
                 "testo",
                 "",
             ])
-            with open(os.path.join(run, f"{eid}.it.card.txt"), "w", encoding="utf-8") as fh:
-                fh.write(card)
+            # 二进制写：卡字节＝事实账钉的哈希所依据的字节（文本模式在
+            # Windows 上写 CRLF ⇒ 闸正确地报 IT_CARD_SHA256_MISMATCH）。
+            with open(os.path.join(run, f"{eid}.it.card.txt"), "wb") as fh:
+                fh.write(card.encode("utf-8"))
             facts += [
                 "[[fact]]",
                 f'id = "{fid}"',

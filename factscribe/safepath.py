@@ -149,9 +149,22 @@ def _root_real(root: Path) -> str:
 
 
 def _outside(root_real: str, real: str) -> bool:
-    """落点是否越出项目根。"""
+    """落点是否越出项目根（两边归一到同一口径再比）。
+
+    Windows 上同一个目录能有两种写法：8.3 短名（C:\\Users\\RUNNER~1\\...）
+    与长名（C:\\Users\\runneradmin\\...）。项目根与落点各走各的 realpath 口径时，
+    两种写法可能分别落在两边 → 直接比会把**项目内**的落点判成「越界」。
+
+    CI 的 windows 格实测（2026-11-29）：项目内软链被误拒（exit 5，事实账写不进去），
+    中文 Windows 真机上不复现（那边只有一种写法）。
+
+    口径只放宽「同一个目录的两种写法」，**不放宽越界判定**：realpath 只把路径
+    归一，不改变它指向哪个目录；normcase 只统一大小写（POSIX 上是恒等）。
+    """
+    def _norm(path: str) -> str:
+        return os.path.normcase(os.path.realpath(str(path), strict=False))
     try:
-        Path(real).relative_to(Path(root_real))
+        Path(_norm(real)).relative_to(Path(_norm(root_real)))
     except ValueError:
         return True
     return False

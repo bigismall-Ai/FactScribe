@@ -75,6 +75,100 @@ jobs:
             exit 1
           fi
 
+  # Windows 作业：让 Windows 上的测试结果**真实反映产品状态**，
+  # 不再有两类「假红」：
+  #
+  #   ① 外部依赖缺失不算红——PDF 层（poppler）与编译层（tectonic）在这台
+  #      机器上必须真的在位。Windows runner 镜像默认两者都没有：没有 poppler
+  #      ⇒ PDF 层 17 例静默跳过；没有 tectonic ⇒ build/audit/verify-pdf
+  #      退成 exit 8（EXIT_MISSING）被断言判红。
+  #   ② 测试夹具不许在 Windows 上自己改官方件的字节——法律侧夹具已改成
+  #      二进制写（落盘字节＝被哈希的字节），两个平台逐字节一致。
+  #
+  # 依赖渠道（都用上游官方发布物，版本钉死）：
+  #   poppler  : oschwartz10612/poppler-windows（社区打包的官方 Poppler 二进制，
+  #               26.09.0-0；上游 Poppler 只发源码，Windows 版由该仓打包 conda-forge 构建）
+  #   tectonic : tectonic-typesetting/tectonic（上游官方发布，0.17.0，
+  #               tectonic-0.17.0-x86_64-pc-windows-msvc.zip）
+  #
+  # 不走 Chocolatey 的原因：choco 上的 tectonic 停在 0.3.2（2020 年），
+  # 与仓内 CLI 期望的 -X compile 调用形状对不上。
+  windows:
+    name: windows
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12"]
+    env:
+      # 控制台通道钉 UTF-8：runner 是 en-US（ACP=1252），本地编码装不下中文——
+      # 子进程吐的中文会变成问号，断言比的就是问号。测试自己也会逐个 helper 钉
+      # （tests/ 里 PYTHONIOENCODING="utf-8" ＋ encoding="utf-8"，与
+      # tests/test_prescription.py、tests/test_console_encoding.py 同一口径）；
+      # 这里再钉一次是为了让 runner 的**日志本身**可读（否则报错信息全是问号）。
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install poppler (official Windows build)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "26.09.0-0"
+          $zip = Join-Path $env:RUNNER_TEMP "poppler.zip"
+          $url = "https://github.com/oschwartz10612/poppler-windows/releases/download/v$version/Release-$version.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP "poppler") -Force
+          # 布局：poppler-<ver>\Library\bin（不是 bin，也不是根目录）
+          $bin = (Get-ChildItem -Path (Join-Path $env:RUNNER_TEMP "poppler") -Recurse -Filter "pdftotext.exe" | Select-Object -First 1).DirectoryName
+          if (-not $bin) { throw "poppler 解压后找不到 pdftotext.exe" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          "$version :: $bin"
+
+      - name: Install tectonic (official release)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "0.17.0"
+          $zip = Join-Path $env:RUNNER_TEMP "tectonic.zip"
+          $url = "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic@$version/tectonic-$version-x86_64-pc-windows-msvc.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP "tectonic") -Force
+          $exe = (Get-ChildItem -Path (Join-Path $env:RUNNER_TEMP "tectonic") -Recurse -Filter "tectonic.exe" | Select-Object -First 1).DirectoryName
+          if (-not $exe) { throw "tectonic 解压后找不到 tectonic.exe" }
+          Add-Content -Path $env:GITHUB_PATH -Value $exe
+          "$version :: $exe"
+
+      - name: External tools are present
+        shell: pwsh
+        run: |
+          # 这一格是本作业的存在理由：缺工具必须在**装完**这一步就红，
+          # 而不是流到测试里变成一堆 skip / exit 8 的假象。
+          $missing = @()
+          foreach ($tool in @("pdftotext", "pdfinfo", "pdfimages", "tectonic")) {
+            if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+              $missing += $tool
+            }
+          }
+          if ($missing.Count -gt 0) {
+            Write-Error ("缺少外部工具：" + ($missing -join ", "))
+            exit 1
+          }
+          pdftotext -v 2>&1 | Select-Object -First 1
+          tectonic --version
+
+      - name: Version
+        run: python -m factscribe --version
+
+      - name: Unit tests (offline)
+        run: python -m unittest discover -s tests -v
+
+      - name: Integration tests (offline, integrations/factscribe-legal)
+        run: python -m unittest discover -s integrations/factscribe-legal/tests -v
   # wheel 安装面：editable 安装读源码目录，数据文件缺了也看不出来；
   # 这里真打一个 wheel、真装进新 venv，跑会读 patterns/ 与 terms/ 的命令。
   packaging:

@@ -117,8 +117,13 @@ class WebBuildTest(unittest.TestCase):
         shutil.copytree(ROOT / "examples" / "minimal", cls.root)
         conf = cls.root / "factscribe.toml"
         text = conf.read_text(encoding="utf-8")
+        # build 命令是走 shell 的（产品 factscribe/cli.py:83，shell=True）：
+        # POSIX 上是 sh 的 printf，Windows 上是 cmd.exe——没有 printf，
+        # 也没有 printf 的 %% 转义，所以命令得给成本平台形状。
+        build_cmd = ("echo %PDF-1.4> main.pdf" if os.name == "nt"
+                     else "printf \'%%PDF-1.4\' > main.pdf")
         text = text.replace('build = "tectonic -X compile main.tex"',
-                            'build = "printf \'%%PDF-1.4\' > main.pdf"')
+                            'build = "%s"' % build_cmd)
         conf.write_text(text, encoding="utf-8")
         cls.server, cls.token = create_server(
             cls.root, port=0, token=TOKEN, allow_build=True)

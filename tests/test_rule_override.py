@@ -69,10 +69,10 @@ DASH_RULES = "[thresholds]\ndash_budget = 5\n"
 
 
 def run_cli(cwd, *args):
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     return subprocess.run(
         [sys.executable, "-m", "factscribe", *args],
-        cwd=str(cwd), capture_output=True, text=True, env=env)
+        cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", env=env)
 
 
 def make_project(root: Path, rules: str | None = None) -> Path:

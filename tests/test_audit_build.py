@@ -20,7 +20,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
+from _fake_engine import write_fake_engine  # noqa: E402
 from _pdfdep import requires_pdftotext  # noqa: E402
+
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 BIB_OK = """@inproceedings{chen2023,
   title = {A Paper},
@@ -47,44 +53,24 @@ EN_TEX = (
     "\\end{document}\n"
 )
 
-FAKE_ENGINE = r"""#!/bin/sh
-log="${FAKE_LOG:-}"
-if [ -n "$log" ]; then
-  printf '%s\n' "$*" >> "$log"
-fi
-mode="__MODE__"
-case "$mode" in
-  ok)
-    ;;
-  copy)
-    cp "$FAKE_PDF" main.pdf
-    exit 0
-    ;;
-  always_fail)
-    echo "fake tectonic: hard failure" >&2
-    exit 1
-    ;;
-esac
-printf '%%PDF-1.4\n' > main.pdf
-printf '1 0 obj << /Type /Pages /Count 3 >> endobj\n' >> main.pdf
-printf '2 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf '3 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf '4 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf 'trailer << /Root 1 0 R >>\n%%%%EOF\n' >> main.pdf
-exit 0
-"""
-
-
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def write_engine(directory: Path, mode: str) -> Path:
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / "tectonic"
-    path.write_text(FAKE_ENGINE.replace("__MODE__", mode), encoding="utf-8")
-    path.chmod(0o755)
-    return path
+    """假 tectonic 引擎（平台中立：Windows 上落成 .cmd 启动器，见 _fake_engine）。"""
+    return write_fake_engine(directory, mode, pages=3, log="argv",
+                             fail="one_line", name="tectonic")
+
+
+def _shell_build(posix: str, windows: str) -> str:
+    """build 命令的平台形状。
+
+    POSIX 上是 `sh -c '<脚本>'`；Windows 上 subprocess 的 shell=True 就是
+    cmd.exe，直接用 cmd 的写法（>&2 要写成 1>&2，; 要写成 &）。
+    测的是「配置里给了命令就照跑」这条路径，不是「这台机器上装了 sh」。
+    """
+    return windows if os.name == "nt" else "sh -c '%s'" % posix
 
 
 def make_project(tmp, build="", tex=EN_TEX) -> Path:
@@ -117,7 +103,7 @@ def run(args, env=None):
     if env:
         merged.update(env)
     return subprocess.run([sys.executable, "-m", "factscribe"] + args,
-                          capture_output=True, text=True, cwd=str(ROOT),
+                          capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT),
                           env=merged)
 
 
@@ -138,7 +124,7 @@ class AuditBuildTest(unittest.TestCase):
                                           + os.environ.get("PATH", ""),
                                           "FAKE_LOG": str(log)})
             self.assertEqual(code, 0, data)
-            self.assertTrue(log.is_file() and log.read_text().strip())
+            self.assertTrue(log.is_file() and log.read_text(encoding="utf-8").strip())
             self.assertTrue((root / "main.pdf").is_file())
             self.assertEqual(data["build"]["ran"], True)
             self.assertEqual(data["build"]["ok"], True)
@@ -184,7 +170,7 @@ class AuditBuildTest(unittest.TestCase):
                                           + os.environ.get("PATH", ""),
                                           "FAKE_LOG": str(log)})
             self.assertEqual(code, 0, data)
-            self.assertFalse(log.exists() and log.read_text().strip())
+            self.assertFalse(log.exists() and log.read_text(encoding="utf-8").strip())
             self.assertEqual(data["build"], {"ran": False, "ok": True,
                                              "pdf_bytes": 0})
 
@@ -193,20 +179,21 @@ class AuditBuildTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             engine = write_engine(Path(tmp) / "bin", "ok")
             log = Path(tmp) / "calls.log"
-            root = make_project(tmp, build="sh -c 'echo shell-built > built.txt'")
+            root = make_project(tmp, build=_shell_build(
+                "echo shell-built > built.txt", "echo shell-built > built.txt"))
             code, data, _ = run_json(["audit", str(root), "--build", "--json"],
                                      env={"PATH": str(engine.parent) + os.pathsep
                                           + os.environ.get("PATH", ""),
                                           "FAKE_LOG": str(log)})
             self.assertEqual(code, 0, data)
             self.assertTrue((root / "built.txt").is_file())
-            self.assertFalse(log.exists() and log.read_text().strip())
+            self.assertFalse(log.exists() and log.read_text(encoding="utf-8").strip())
             self.assertEqual(data["build"]["ok"], True)
 
     def test_audit_build_shell_failure_aborts_with_exit_1(self):
         """project.build 非空且失败：退出码沿用 build 的 1。"""
         with tempfile.TemporaryDirectory() as tmp:
-            root = make_project(tmp, build="sh -c 'exit 9'")
+            root = make_project(tmp, build=_shell_build("exit 9", "exit 9"))
             code, data, _ = run_json(["audit", str(root), "--build", "--json"])
             self.assertEqual(code, 1, data)
             self.assertEqual(data["build"]["ok"], False)
@@ -216,8 +203,9 @@ class AuditBuildTest(unittest.TestCase):
         """project.build 败在字体上：闸门用批 120 的临时副本兜底，不改项目 .tex。"""
         with tempfile.TemporaryDirectory() as tmp:
             engine = write_engine(Path(tmp) / "bin", "ok")
-            root = make_project(
-                tmp, build="sh -c 'echo CTeX fontset fandol could not be found >&2; exit 1'")
+            root = make_project(tmp, build=_shell_build(
+                "echo CTeX fontset fandol could not be found >&2; exit 1",
+                "echo CTeX fontset fandol could not be found 1>&2 & exit 1"))
             before = (root / "main.tex").read_bytes()
             code, data, _ = run_json(
                 ["audit", str(root), "--build", "--json"],
@@ -272,7 +260,7 @@ class VerifyPdfBuildTest(unittest.TestCase):
                  "--report", str(project / "audit" / "report.json"),
                  "--build"], env=env)
             self.assertEqual(code, 0, data)
-            self.assertTrue(log.is_file() and log.read_text().strip())
+            self.assertTrue(log.is_file() and log.read_text(encoding="utf-8").strip())
             self.assertTrue((project / "main.pdf").is_file())
             self.assertEqual(data["build"]["ran"], True)
             self.assertEqual(data["build"]["ok"], True)
@@ -309,7 +297,7 @@ class VerifyPdfBuildTest(unittest.TestCase):
                      + os.environ.get("PATH", ""),
                      "FAKE_LOG": str(log)})
             self.assertEqual(code, 0, data)
-            self.assertFalse(log.exists() and log.read_text().strip())
+            self.assertFalse(log.exists() and log.read_text(encoding="utf-8").strip())
             self.assertEqual(data["build"], {"ran": False, "ok": True,
                                              "pdf_bytes": 0})
 

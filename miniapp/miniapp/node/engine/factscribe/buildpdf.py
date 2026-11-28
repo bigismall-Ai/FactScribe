@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -128,14 +129,44 @@ def _fc_match(query: str) -> Path | None:
     return path if path.is_file() else None
 
 
+# Windows 自带的中文字体：系统字体目录 + 用户字体目录。
+# 为什么要有：系统 CJK 字体这条兜底原来只有 fontconfig 一条路（fc-match），
+# Windows 上没有 fc-match → 这条兜底在 Windows 上**永远**落空，于是
+# 「字体报错 → 兜底重试」在 Windows 上必然 exit 4。Windows 10/11 默认就带
+# 微软雅黑/正黑体/宋体，所以这里按系统字体目录找得到。
+_WINDOWS_CJK_FONTS = (
+    "msyh.ttc",    # 微软雅黑
+    "msyhl.ttc",   # 微软雅黑 Light
+    "msjh.ttc",    # 微软正黑体
+    "simsun.ttc",  # 宋体
+    "simhei.ttf",  # 黑体
+)
+
+
+def _windows_cjk_fonts():
+    roots = []
+    windir = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
+    if windir:
+        roots.append(Path(windir) / "Fonts")
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        roots.append(Path(local) / "Microsoft" / "Windows" / "Fonts")
+    for root in roots:
+        for name in _WINDOWS_CJK_FONTS:
+            yield root / name
+
+
 def find_cjk_font(explicit: str | None = None) -> Path | None:
-    """按 --cjk-font → fc-match STHeiti → fc-match "Heiti SC" 找字体文件。"""
+    """按 --cjk-font → fc-match STHeiti → fc-match "Heiti SC" → Windows 系统字体 找字体文件。"""
     if explicit:
         path = Path(explicit).expanduser()
         return path if path.is_file() else None
     for query in ("STHeiti", "Heiti SC"):
         path = _fc_match(query)
         if path is not None:
+            return path
+    for path in _windows_cjk_fonts():
+        if path.is_file():
             return path
     return None
 

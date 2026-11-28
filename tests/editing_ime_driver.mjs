@@ -19,6 +19,11 @@ const CHROME_CANDIDATES = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+  // Windows：Chrome 装在 Program Files（或 x86），也有装进用户目录的。
+  // 候选表里原来只有 POSIX 形状——Windows 上装了 Chrome 也找不到。
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
 ];
 const chrome = CHROME_CANDIDATES.find((p) => existsSync(p));
 if (!chrome) { console.log(JSON.stringify({ error: 'no chrome' })); process.exit(3); }

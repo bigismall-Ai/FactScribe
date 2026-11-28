@@ -107,8 +107,8 @@ def build_legal_project(base: Path, extra_toml: str = "") -> Path:
     root = Path(base)
     for d in ("sections", "facts", "results/corpus-legal"):
         (root / d).mkdir(parents=True, exist_ok=True)
-    (root / "results/corpus-legal" / "L3121-27.xml").write_text(
-        XML_TEXT, encoding="utf-8")
+    (root / "results/corpus-legal" / "L3121-27.xml").write_bytes(
+        XML_TEXT.encode("utf-8"))
     (root / "results/corpus-legal" / "index.json").write_text(
         json.dumps(INDEX, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8")
@@ -193,7 +193,10 @@ def build_es_view(root: Path, corpus_rel: str = "results/corpus-legal",
         text,
         "",
     ])
-    (es / "a2.es.card.txt").write_text(card, encoding="utf-8")
+    # 二进制写：落盘字节＝索引里钉的哈希所依据的字节。
+    # 文本模式在 Windows 上会写 CRLF，与 card.encode("utf-8") 算出的
+    # 哈希对不上，闸就会正确地报 ES_CARD_SHA256_MISMATCH——闸没错，夹具错了。
+    (es / "a2.es.card.txt").write_bytes(card.encode("utf-8"))
     index = {
         "act_id": ES_ACT_ID,
         "act_title": "Ley 39/2015",
@@ -293,10 +296,10 @@ class TestDiscoveryAndCard(LegalSlotCase):
 
 class TestFailClosed(LegalSlotCase):
     def _run_audit(self, root: Path) -> tuple[int, dict]:
-        env = dict(os.environ, PYTHONPATH=str(ROOT))
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
         proc = subprocess.run(
             [sys.executable, "-m", "factscribe", "audit", str(root), "--json"],
-            cwd=str(ROOT), env=env, capture_output=True, text=True)
+            cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8")
         return proc.returncode, json.loads(proc.stdout)
 
     def test_undeclared_corpus_is_yellow_and_not_silent_green(self):
@@ -389,13 +392,13 @@ class TestSlotBehavior(LegalSlotCase):
         root = build_legal_project(self.tmp / "p")
         cfg = load_config(root)
         # 独立闸跑（pre-M2 形态）：五子命令照旧可用
-        env = dict(os.environ, PYTHONPATH=str(LEGAL))
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(LEGAL))
         proc = subprocess.run(
             [sys.executable, "-m", "factscribe_legal", "verify",
              "--project", str(root),
              "--corpus", str(root / "results" / "corpus-legal"),
              "--date", "2026-11-14"],
-            cwd=str(LEGAL), env=env, capture_output=True, text=True)
+            cwd=str(LEGAL), env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0)
         # 槽内同项目：legal 域同读数（零发现；paper 的 NO_MANIFEST 黄不计）
         red, yellow, _h, _s, _u = checks.run_packages(
@@ -533,12 +536,12 @@ class TestDualDomainEndToEnd(LegalSlotCase):
     缺语料 fail-closed 亮出；未注册包名 exit 2。"""
 
     def _audit(self, root, human=False):
-        env = dict(os.environ, PYTHONPATH=str(ROOT))
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
         cmd = [sys.executable, "-m", "factscribe", "audit", str(root)]
         if not human:
             cmd.append("--json")
         proc = subprocess.run(cmd, cwd=str(ROOT), env=env,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         return proc
 
     def _variant(self, name, mutate):

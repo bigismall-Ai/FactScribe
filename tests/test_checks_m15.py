@@ -74,10 +74,10 @@ def make_project(base: Path, extra_toml: str = "",
 
 
 def cli(*args: str) -> subprocess.CompletedProcess:
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     return subprocess.run(
         [sys.executable, "-m", "factscribe", *args],
-        cwd=str(ROOT), env=env, capture_output=True, text=True)
+        cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8")
 
 
 def audit_json(root: Path) -> tuple[int, dict]:

@@ -302,8 +302,10 @@ class ShaOnPayloadsTest(unittest.TestCase):
         self.assertEqual(len(assembly["entries"]), 2)
         for entry in assembly["entries"]:
             self.assertTrue(entry.get("sha"), "装配条目 %s 没带 sha" % entry["rel"])
+            # 指纹算的是**逐字**的那份文本（产品走 read_text_exact，不归一行尾）；
+            # read_text 会把 CRLF 归一成 LF，Windows 上就差了一个字节。
             expect = wb._short_sha(
-                (self.root / entry["rel"]).read_text(encoding="utf-8"))
+                (self.root / entry["rel"]).read_bytes().decode("utf-8"))
             self.assertEqual(entry["sha"], expect)
 
 

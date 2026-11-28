@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -26,6 +27,11 @@ sys.path.insert(0, str(ROOT / "tests"))
 import factscribe as fs  # noqa: E402
 from factscribe import pdfgate  # noqa: E402
 from _pdfdep import requires_pdftotext  # noqa: E402
+
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 FACT = """[[fact]]
 id = "A2"
@@ -76,7 +82,7 @@ def audit(root: Path):
     import subprocess
     proc = subprocess.run([sys.executable, "-m", "factscribe", "audit",
                            str(root), "--json"],
-                          cwd=str(ROOT), capture_output=True, text=True)
+                          cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
     return proc.returncode, json.loads(proc.stdout)
 
 

@@ -46,10 +46,10 @@ NUMBER_BAD = BASE.replace("53 tokens", "54 tokens")
 
 
 def run_review(*args: str):
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     cmd = [sys.executable, "-m", "factscribe", "review", *args]
     return subprocess.run(cmd, cwd=str(ROOT), env=env,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
 
 
 def payload(proc) -> dict:
@@ -263,10 +263,10 @@ class ReviewCase(unittest.TestCase):
 
     # ---------------------------------------------------------------- 用法
     def test_help_documents_alias(self):
-        env = dict(os.environ, PYTHONPATH=str(ROOT))
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
         proc = subprocess.run(
             [sys.executable, "-m", "factscribe", "review", "--help"],
-            cwd=str(ROOT), env=env, capture_output=True, text=True)
+            cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0)
         self.assertIn("protect + style --diff + tide", proc.stdout)
         self.assertIn("不新增判据", proc.stdout)

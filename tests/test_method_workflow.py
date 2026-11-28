@@ -1,20 +1,29 @@
 """方法论产物 → 事实账草稿：批处理脚本的端到端测试。"""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "examples" / "method-workflows" / "draft-facts.py"
 
 
 def run(args, cwd=None):
-    env = {"PYTHONPATH": str(ROOT), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
+    # 这个 env 是从零搭的（不继承 os.environ），所以子进程的通道得自己钉：
+    # 不钉的话子进程按机器本地编码吐中文（en-US Windows 是 cp1252）→ 装不下。
+    env = {"PYTHONPATH": str(ROOT), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+           "PYTHONIOENCODING": "utf-8"}
     return subprocess.run([sys.executable, *args], cwd=cwd or ROOT, env=env,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
 
 
 class DraftFactsTest(unittest.TestCase):

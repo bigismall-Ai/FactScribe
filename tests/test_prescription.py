@@ -63,10 +63,13 @@ STYLE_BODY = r"""\section{提示词对机制：一个很长的解释性标题}
 
 
 def cli(*args: str) -> subprocess.CompletedProcess:
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    # 子进程的 stdout 编码**钉死成 UTF-8**：Windows 上默认是控制台那一份
+    # （中文 Windows 是 cp936），人读输出里的装饰字符（↔ 等）会被降级成
+    # 同义 ASCII——「逐字一致」那条就比不了。钉死之后两端口径同一。
+    env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8")
     cmd = [sys.executable, "-m", "factscribe", "prescribe", *args]
     return subprocess.run(cmd, cwd=str(ROOT), env=env,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
 
 
 def cli_json(*args: str) -> dict:
@@ -90,7 +93,7 @@ def run_style(root: Path) -> dict:
     env = dict(os.environ, PYTHONPATH=str(ROOT))
     proc = subprocess.run(
         [sys.executable, "-m", "factscribe", "style", str(root), "--json"],
-        cwd=str(ROOT), env=env, capture_output=True, text=True)
+        cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8")
     if proc.returncode not in (0, 3):
         raise AssertionError("style 退出码 %d：%s" % (proc.returncode, proc.stderr))
     return json.loads(proc.stdout)
@@ -105,6 +108,25 @@ def first_acceptance_command(text: str) -> str:
     if not blocks:
         raise AssertionError("「验收命令」段没有围栏代码")
     return blocks[0].strip()
+
+
+def _acceptance_argv(command: str) -> list[str]:
+    """把规则里的验收命令翻成**本平台**跑得起来的 argv。
+
+    规则里的命令是 POSIX 形状：`env PYTHONPATH=src python3 -m factscribe ...`。
+    Windows 上没有 `env` 这个命令、`python3` 也不叫这个名字——照抄跑必然
+    退出 1。这里只换**平台形状**：变量照旧由 env 传（下面统一给
+    PYTHONPATH=ROOT，与改写前的跑法一致），解释器用本机的，
+    **模块名与参数一字不改**（测的仍是「这条命令本身对不对」）。
+    """
+    argv = command.split()
+    if argv and argv[0] == "env":
+        argv.pop(0)
+        while argv and "=" in argv[0] and not argv[0].startswith("-"):
+            argv.pop(0)
+    if argv and argv[0] in ("python3", "python"):
+        argv[0] = sys.executable
+    return argv
 
 
 # --------------------------------------------------------------------------
@@ -298,7 +320,7 @@ class TestIsolation(unittest.TestCase):
             proc = subprocess.run(
                 [sys.executable, "-m", "factscribe", "style",
                  str(project), "--json"],
-                cwd=str(package), env=env, capture_output=True, text=True)
+                cwd=str(package), env=env, capture_output=True, text=True, encoding="utf-8")
             self.assertIn(proc.returncode, (0, 3), proc.stderr)
             stripped = json.loads(proc.stdout)
         self.assertEqual(stripped["findings"], normal["findings"])
@@ -377,9 +399,11 @@ class TestRulesQuality(unittest.TestCase):
         for name, p in load_prescriptions().items():
             command = first_acceptance_command(p.text)
             with self.subTest(name=name, command=command):
-                env = dict(os.environ, PYTHONPATH=str(ROOT))
-                proc = subprocess.run(command, shell=True, cwd=str(ROOT),
-                                      env=env, capture_output=True, text=True)
+                env = dict(os.environ, PYTHONPATH=str(ROOT),
+                           PYTHONIOENCODING="utf-8")
+                proc = subprocess.run(_acceptance_argv(command), cwd=str(ROOT),
+                                      env=env, capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace")
                 self.assertIn(proc.returncode, (0, 3),
                               "%s 的验收命令退出码 %d：%s"
                               % (name, proc.returncode, proc.stderr[-500:]))

@@ -343,7 +343,9 @@ class TestBackfilledIndexes(unittest.TestCase):
             manifest = json.load(fh)
         entries = {f["path"]: f for f in manifest.get("files") or []}
         for run in _es_runs():
-            rel = os.path.join("es", run, "index.json")
+            # 清单里的 path 是**仓库相对路径**（正斜杠，与平台无关）；
+            # os.path.join 在 Windows 上给的是反斜杠，直接拿去查表必落空。
+            rel = "/".join(("es", run, "index.json"))
             self.assertIn(rel, entries, "清单里没有 %s" % rel)
             raw = _read_bytes(os.path.join(ES_ROOT, run, "index.json"))
             self.assertEqual(entries[rel]["bytes"], len(raw))

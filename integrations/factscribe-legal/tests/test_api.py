@@ -592,10 +592,16 @@ class TestCliApiExit(unittest.TestCase):
     """api 族：stdout 是纯 JSON；既有 11 条子命令不受影响。"""
 
     def _run(self, args, cwd=None):
+        # 子进程的 stdout 编码**钉死成 UTF-8**（与仓根 tests/test_prescription.py
+        # 同一口径）：api 族的 JSON 载荷走 UTF-8 字节通道（RFC 8259），
+        # 而 Windows 上父进程默认按控制台那一份（中文 Windows 是 cp936）
+        # 去解——解不出来就是 UnicodeDecodeError，stdout 直接变 None。
         env = dict(os.environ)
         env["PYTHONPATH"] = PKG + os.pathsep + env.get("PYTHONPATH", "")
+        env["PYTHONIOENCODING"] = "utf-8"
         return subprocess.run([sys.executable, "-m", "factscribe_legal"] + args,
-                              cwd=cwd, env=env, capture_output=True, text=True)
+                              cwd=cwd, env=env, capture_output=True, text=True,
+                              encoding="utf-8")
 
     def test_api_stdout_is_pure_json(self):
         with tempfile.TemporaryDirectory() as tmp:

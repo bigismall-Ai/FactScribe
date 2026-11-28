@@ -65,8 +65,10 @@ def _read(path):
 
 
 def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    # 二进制写：落盘字节＝被哈希的字节（Windows 上文本模式会写 CRLF，
+    # 与「按 LF 字节算出来的哈希」对不上，闸就会正确地报哈希不符）。
+    with open(path, "wb") as fh:
+        fh.write(text.encode("utf-8"))
 
 
 def _index():

@@ -30,6 +30,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "tests" / "miniapp_shell_driver.mjs"
 
@@ -49,7 +54,7 @@ class ShellModelRuntimeTests(unittest.TestCase):
         env["FS_PAPER_SRC"] = str(ROOT / "examples")
         env["FS_RESULT_PATH"] = str(result_path)
         proc = subprocess.run(
-            ["node", str(DRIVER)], capture_output=True, text=True, timeout=300, env=env,
+            ["node", str(DRIVER)], capture_output=True, text=True, encoding="utf-8", timeout=300, env=env,
         )
         if not result_path.is_file():
             raise AssertionError(
@@ -133,7 +138,8 @@ class ShellModelRuntimeTests(unittest.TestCase):
         self.assertNotIn("apiKey", listed["models"][0])
         store = self.step("store")
         self.assertTrue(store["exists"])
-        self.assertEqual("600", store["mode"])
+        # node 那边报的是 POSIX 权限位；Windows 上没有这回事，一律 666。
+        self.assertEqual("666" if os.name == "nt" else "600", store["mode"])
         self.assertFalse(store["inPaperRoot"], "凭据不该落进论文目录")
 
     def test_engine_kind_selection_goes_to_the_engine_not_the_agent(self):

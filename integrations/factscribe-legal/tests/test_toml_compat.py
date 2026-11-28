@@ -19,11 +19,16 @@ PKG_ROOT = HERE.parent
 sys.path.insert(0, str(PKG_ROOT))
 
 from factscribe_legal._toml import (  # noqa: E402
+
     TomlSubsetError, load_toml, mini_loads, parser_name,
 )
 
-SAMPLE = HERE / "fixtures" / "facts_sample.toml"
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
+SAMPLE = HERE / "fixtures" / "facts_sample.toml"
 
 def _upstream_on(text):
     """用上游 factscribe 的解析器读一段 TOML 文本（拿不到就跳过）。"""
@@ -32,8 +37,6 @@ def _upstream_on(text):
     except Exception:
         raise unittest.SkipTest("拿不到 factscribe")
     return _mini_toml(text)
-
-
 
 class TestMiniParserMatchesStdlib(unittest.TestCase):
     """自带极简解析器 vs 标准库 tomllib：必须逐字相同。"""
@@ -72,7 +75,6 @@ class TestMiniParserMatchesStdlib(unittest.TestCase):
             'b = "另一个"\n'
         )
         self.assertEqual(mini_loads(text), tomllib.loads(text))
-
 
 class TestMiniParserFailsClosed(unittest.TestCase):
     """子集之外的写法必须报错，不许猜。"""
@@ -121,7 +123,6 @@ class TestMiniParserFailsClosed(unittest.TestCase):
         with self.assertRaises(TomlSubsetError):
             mini_loads('a = "x" 后面\n')
 
-
 class TestLoaderDispatch(unittest.TestCase):
     def test_load_toml_reads_sample(self):
         data = load_toml(SAMPLE)
@@ -138,7 +139,7 @@ class TestLoaderDispatch(unittest.TestCase):
              "from factscribe_legal._toml import parser_name,load_toml;"
              "print(parser_name());"
              "d=load_toml(%r);print(len(d['fact']))" % (str(PKG_ROOT), str(SAMPLE))],
-            env=env, capture_output=True, text=True, timeout=120,
+            env=env, capture_output=True, text=True, encoding="utf-8", timeout=120,
         )
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("mini", out.stdout)
@@ -153,10 +154,10 @@ class TestLoaderDispatch(unittest.TestCase):
                 "print(json.dumps(load_toml(%r), sort_keys=True, ensure_ascii=False))"
                 % (str(PKG_ROOT), str(SAMPLE)))
         mini = subprocess.run([sys.executable, "-c", code], env=env,
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(mini.returncode, 0, mini.stderr)
         std = subprocess.run([sys.executable, "-c", code],
-                             capture_output=True, text=True, timeout=120)
+                             capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(std.returncode, 0, std.stderr)
         self.assertEqual(json.loads(mini.stdout), json.loads(std.stdout))
 
@@ -190,7 +191,6 @@ class TestLoaderDispatch(unittest.TestCase):
         self.assertEqual(upstream.__module__, "factscribe.config")
         self.assertEqual(_upstream_on(subset), tomllib.loads(subset))
 
-
 class TestWithoutTomllib(unittest.TestCase):
     """把 tomllib 从 import 里掐掉，包仍须可用（3.10 的真实处境）。"""
 
@@ -203,7 +203,7 @@ class TestWithoutTomllib(unittest.TestCase):
             "print('import-ok')\n" % str(PKG_ROOT)
         )
         out = subprocess.run([sys.executable, "-c", code],
-                             capture_output=True, text=True, timeout=120)
+                             capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("import-ok", out.stdout)
 
@@ -224,12 +224,11 @@ class TestWithoutTomllib(unittest.TestCase):
                 "print(len(f), f[0]['id'])\n" % (str(PKG_ROOT), tmp)
             )
             out = subprocess.run([sys.executable, "-c", code],
-                                 capture_output=True, text=True, timeout=120)
+                                 capture_output=True, text=True, encoding="utf-8", timeout=120)
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertIn("2 LBR-GBRQ", out.stdout)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-
 
 class TestUpstreamFallbackFailsClosed(unittest.TestCase):
     """上游 3.10 兜底解析器（factscribe.config._mini_toml）遇坏 TOML 必须报错。
@@ -279,7 +278,6 @@ class TestUpstreamFallbackFailsClosed(unittest.TestCase):
             'dup_ok = true\n'
         )
         self.assertEqual(_mini_toml(text)["fact"][0]["id"], "A")
-
 
 if __name__ == "__main__":
     unittest.main()

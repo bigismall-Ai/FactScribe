@@ -45,11 +45,11 @@ def make_tree(root: Path, files: dict[str, str]) -> Path:
 
 
 def run_protect(before: Path, after: Path, *extra: str):
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     cmd = [sys.executable, "-m", "factscribe", "protect",
            "--before", str(before), "--after", str(after), *extra]
     return subprocess.run(cmd, cwd=str(ROOT), env=env,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
 
 
 def payload(proc) -> dict:

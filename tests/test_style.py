@@ -44,12 +44,12 @@ def make_project(tmp, body: str, rules: str | None = None) -> Path:
 
 
 def run_style(root: Path, *args: str, json_out: bool = False):
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     cmd = [sys.executable, "-m", "factscribe", "style", str(root), *args]
     if json_out:
         cmd.append("--json")
     return subprocess.run(cmd, cwd=str(ROOT), env=env,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
 
 
 def analyze_text(tmp, body: str, rules: str | None = None):

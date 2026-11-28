@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from factscribe import pdfgate  # noqa: E402
 from test_pdfgate_masking import write_pdf  # noqa: E402
+from _fake_engine import write_fake_engine  # noqa: E402
 from _pdfdep import requires_pdftotext  # noqa: E402
 
 V3_TOML = """schema = "factscribe/3.0"
@@ -52,12 +53,6 @@ FILLER = "Structural masking test page content only for this fixture."
 GOOD_PAGES = [["1 Design", "We solved 10 tasks."], ["2", FILLER]]
 # 旧 PDF 才有的数字：源层账上没有，过期 PDF 不得拿它参与比对。
 STALE_PAGES = [["1 Design", "We solved 10 tasks and 999 samples."], ["2", FILLER]]
-
-FAKE_ENGINE = r"""#!/bin/sh
-cp "$FAKE_PDF" main.pdf
-exit 0
-"""
-
 
 def _touch(path: Path, when: float) -> None:
     ns = int(when * 1_000_000_000)
@@ -219,10 +214,10 @@ class AuditPdfStaleTest(unittest.TestCase):
             root = self._setup(tmp)
             _age_pdf(root)
             engine_dir = Path(tmp) / "bin"
-            engine_dir.mkdir()
-            engine = engine_dir / "tectonic"
-            engine.write_text(FAKE_ENGINE, encoding="utf-8")
-            engine.chmod(0o755)
+            # 假引擎按平台落形状（Windows 上是 .cmd 启动器）：它靠 PATH 遮蔽
+            # 真 tectonic，无扩展名的脚本在 Windows 上既查不到也起不来。
+            write_fake_engine(engine_dir, "copy", pages=3, log="",
+                              name="tectonic")
             fresh = Path(tmp) / "fresh.pdf"
             _write_good_pdf(fresh)
             env = {"PATH": str(engine_dir) + os.pathsep

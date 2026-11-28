@@ -17,7 +17,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 
+from _fake_engine import write_fake_engine  # noqa: E402
 from factscribe.buildpdf import pdf_page_count, rewrite_cjk_font  # noqa: E402
 
 EN_TEX = (
@@ -33,47 +35,9 @@ ZH_TEX = (
     "\\end{document}\n"
 )
 
-FAKE_ENGINE = r"""#!/bin/sh
-# 假 tectonic：按 __MODE__ 决定行为；成功时在 cwd 写一个 3 页 PDF。
-log="${FAKE_LOG:-}"
-if [ -n "$log" ]; then
-  printf '%s\n' "$PWD" >> "$log"
-fi
-mode="__MODE__"
-case "$mode" in
-  ok)
-    ;;
-  font_then_ok)
-    if grep -q "fontset=fandol" main.tex 2>/dev/null; then
-      echo "error: CTeX fontset 'fandol' could not be found" >&2
-      exit 1
-    fi
-    ;;
-  always_fail)
-    i=1
-    while [ "$i" -le 30 ]; do
-      echo "fail line $i" >&2
-      i=$((i + 1))
-    done
-    exit 1
-    ;;
-esac
-printf '%%PDF-1.4\n' > main.pdf
-printf '1 0 obj << /Type /Pages /Count 3 >> endobj\n' >> main.pdf
-printf '2 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf '3 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf '4 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf 'trailer << /Root 1 0 R >>\n%%%%EOF\n' >> main.pdf
-exit 0
-"""
-
-
 def write_engine(directory: Path, mode: str) -> Path:
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / "fake-tectonic"
-    path.write_text(FAKE_ENGINE.replace("__MODE__", mode), encoding="utf-8")
-    path.chmod(0o755)
-    return path
+    """假 tectonic 引擎（平台中立：Windows 上落成 .cmd 启动器，见 _fake_engine）。"""
+    return write_fake_engine(directory, mode, pages=3, log="cwd", fail="lines30")
 
 
 def make_project(tmp, build="", tex=EN_TEX):

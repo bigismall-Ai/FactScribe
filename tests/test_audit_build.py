@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
+from _fake_engine import write_fake_engine  # noqa: E402
 from _pdfdep import requires_pdftotext  # noqa: E402
 
 BIB_OK = """@inproceedings{chen2023,
@@ -47,44 +48,14 @@ EN_TEX = (
     "\\end{document}\n"
 )
 
-FAKE_ENGINE = r"""#!/bin/sh
-log="${FAKE_LOG:-}"
-if [ -n "$log" ]; then
-  printf '%s\n' "$*" >> "$log"
-fi
-mode="__MODE__"
-case "$mode" in
-  ok)
-    ;;
-  copy)
-    cp "$FAKE_PDF" main.pdf
-    exit 0
-    ;;
-  always_fail)
-    echo "fake tectonic: hard failure" >&2
-    exit 1
-    ;;
-esac
-printf '%%PDF-1.4\n' > main.pdf
-printf '1 0 obj << /Type /Pages /Count 3 >> endobj\n' >> main.pdf
-printf '2 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf '3 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf '4 0 obj << /Type /Page /Parent 1 0 R >> endobj\n' >> main.pdf
-printf 'trailer << /Root 1 0 R >>\n%%%%EOF\n' >> main.pdf
-exit 0
-"""
-
-
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def write_engine(directory: Path, mode: str) -> Path:
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / "tectonic"
-    path.write_text(FAKE_ENGINE.replace("__MODE__", mode), encoding="utf-8")
-    path.chmod(0o755)
-    return path
+    """假 tectonic 引擎（平台中立：Windows 上落成 .cmd 启动器，见 _fake_engine）。"""
+    return write_fake_engine(directory, mode, pages=3, log="argv",
+                             fail="one_line", name="tectonic")
 
 
 def _shell_build(posix: str, windows: str) -> str:

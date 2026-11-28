@@ -26,13 +26,19 @@ from factscribe.config import load_config  # noqa: E402
 from factscribe.facts import Fact  # noqa: E402
 from factscribe.v3 import (bu_index, assertion_issues,  # noqa: E402
                            key_trust_issues, numeric_macro_issues)
+import os
 from _pdfdep import requires_pdftotext  # noqa: E402
+
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 
 def run_audit(project: Path):
     proc = subprocess.run([sys.executable, "-m", "factscribe", "audit",
                            str(project), "--json"],
-                          cwd=str(ROOT), capture_output=True, text=True)
+                          cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
     try:
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:

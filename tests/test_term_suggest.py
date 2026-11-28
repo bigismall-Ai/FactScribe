@@ -39,6 +39,11 @@ from factscribe.term_suggest import (add_from_tsv, render_tsv,  # noqa: E402
                                      suggest)
 from factscribe.terms import parse_glossary  # noqa: E402
 
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 EMPTY_GLOSSARY = ("canonical\taliases(en)\taliases(cn)\tcategory\tblocked(cn)\n")
 
 
@@ -556,7 +561,7 @@ def run_cli(cwd, *args, stdin=None):
         os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     return subprocess.run(
         [sys.executable, "-m", "factscribe", *args],
-        cwd=str(cwd), capture_output=True, text=True, env=env, input=stdin)
+        cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", env=env, input=stdin)
 
 
 if __name__ == "__main__":

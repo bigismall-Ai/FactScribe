@@ -29,6 +29,11 @@ from factscribe.config import Config  # noqa: E402
 from factscribe.prescribe import prescriptions_for  # noqa: E402
 from factscribe.style import analyze, load_style_rules  # noqa: E402
 
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 
 def analyze_md(text: str, rules: str = "", fmt: str = "markdown") -> object:
     """把一段文档当独立文件跑 style，返回 StyleResult。"""
@@ -52,7 +57,7 @@ def run_cli(*args: str):
     env["PYTHONPATH"] = str(ROOT) + (
         os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     return subprocess.run([sys.executable, "-m", "factscribe", *args],
-                          cwd=str(ROOT), capture_output=True, text=True,
+                          cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
                           env=env)
 
 

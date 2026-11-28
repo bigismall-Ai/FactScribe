@@ -93,7 +93,7 @@ def run_style(root: Path) -> dict:
     env = dict(os.environ, PYTHONPATH=str(ROOT))
     proc = subprocess.run(
         [sys.executable, "-m", "factscribe", "style", str(root), "--json"],
-        cwd=str(ROOT), env=env, capture_output=True, text=True)
+        cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8")
     if proc.returncode not in (0, 3):
         raise AssertionError("style 退出码 %d：%s" % (proc.returncode, proc.stderr))
     return json.loads(proc.stdout)
@@ -320,7 +320,7 @@ class TestIsolation(unittest.TestCase):
             proc = subprocess.run(
                 [sys.executable, "-m", "factscribe", "style",
                  str(project), "--json"],
-                cwd=str(package), env=env, capture_output=True, text=True)
+                cwd=str(package), env=env, capture_output=True, text=True, encoding="utf-8")
             self.assertIn(proc.returncode, (0, 3), proc.stderr)
             stripped = json.loads(proc.stdout)
         self.assertEqual(stripped["findings"], normal["findings"])

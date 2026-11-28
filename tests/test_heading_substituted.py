@@ -27,14 +27,19 @@ sys.path.insert(0, str(ROOT))
 
 from factscribe.config import load_config, load_sections  # noqa: E402
 from factscribe.style import (analyze, filter_new_findings,  # noqa: E402
+
                               load_style_rules)
+
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 PROJECT_TOML = """[project]
 title = "t"
 sections = "sections/*.tex"
 facts = "facts/*.toml"
 """
-
 
 def make_project(parent, body: str, rules: str | None = None) -> Path:
     root = Path(parent)
@@ -45,7 +50,6 @@ def make_project(parent, body: str, rules: str | None = None) -> Path:
     if rules is not None:
         (root / "style-rules.toml").write_text(rules, encoding="utf-8")
     return root
-
 
 def analyze_pair(parent, before_body: str, after_body: str,
                  rules: str | None = None):
@@ -62,25 +66,20 @@ def analyze_pair(parent, before_body: str, after_body: str,
     baseline = analyze(before_cfg, before_sections, loaded, rules_path=path)
     return filter_new_findings(after, baseline), after, baseline
 
-
 def analyze_text(parent, body: str, rules: str | None = None):
     root = make_project(Path(parent) / "after", body, rules)
     cfg = load_config(root)
     loaded, path = load_style_rules(root)
     return analyze(cfg, load_sections(cfg), loaded, rules_path=path)
 
-
 def codes(result) -> set:
     return {f.code for f in result.findings}
-
 
 def finding(result, code: str):
     return next(f for f in result.findings if f.code == code)
 
-
 def section(title: str, body: str = "本节给出一个可检验的断言。") -> str:
     return "\\section{%s}\n\n%s\n" % (title, body)
-
 
 class TestHeadingSubstitutedPositive(unittest.TestCase):
     """纯替换：旧冒号换成标点或介词，其余逐字不动 → 必报。"""
@@ -138,7 +137,6 @@ class TestHeadingSubstitutedPositive(unittest.TestCase):
                 "We report a testable claim.\n")
         self.assertIn("HEADING_SUBSTITUTED", codes(new))
 
-
 class TestHeadingSubstitutedNegative(unittest.TestCase):
     """真重写、删句号、旧标题无冒号、改了别的词 → 都不报。"""
 
@@ -177,7 +175,6 @@ class TestHeadingSubstitutedNegative(unittest.TestCase):
             result = analyze_text(tmp, body)
         self.assertNotIn("HEADING_SUBSTITUTED", codes(result))
         self.assertEqual(result.metrics["heading_substituted"], 0)
-
 
 class TestHeadingSubstitutedPairingAndConfig(unittest.TestCase):
     def test_pairs_by_file_and_order_and_reports_only_the_substitution(self):
@@ -220,14 +217,13 @@ class TestHeadingSubstitutedPairingAndConfig(unittest.TestCase):
             proc = subprocess.run(
                 [sys.executable, "-m", "factscribe", "style", str(after_root),
                  "--diff", str(before_root), "--json"],
-                cwd=str(ROOT), env=env, capture_output=True, text=True)
+                cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 3, proc.stderr)
         payload = json.loads(proc.stdout)
         self.assertEqual(
             [f["code"] for f in payload["findings"]],
             ["HEADING_SUBSTITUTED"])
         self.assertEqual(payload["diff"]["new_findings"], 1)
-
 
 if __name__ == "__main__":
     unittest.main()

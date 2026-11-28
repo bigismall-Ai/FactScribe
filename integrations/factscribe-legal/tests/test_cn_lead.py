@@ -29,17 +29,21 @@ sys.path.insert(0, PKG_ROOT)
 
 from factscribe_legal import cli  # noqa: E402
 from factscribe_legal.cn_lead import (  # noqa: E402
+
     DEFAULT_ENDPOINT, DEFAULT_PUBLIC_KEY, ENV_ENDPOINT, ENV_KEY, LEAD_LINE,
     CnLeadError, CnLeadNetworkError, CnLeadParamError, WenshuChaClient,
     load_cn_lead_config, render_get, render_search, render_verify,
 )
 
-FIXDIR = Path(__file__).parent / "fixtures" / "cn_lead"
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
+FIXDIR = Path(__file__).parent / "fixtures" / "cn_lead"
 
 def load_fixture(name):
     return (FIXDIR / name).read_bytes()
-
 
 def replay_client(fixture_name, sleeps=None, sent=None, timeout=30.0):
     """回放式客户端：_post 换成读夹具；sleep/rand 注入免真睡。"""
@@ -56,7 +60,6 @@ def replay_client(fixture_name, sleeps=None, sent=None, timeout=30.0):
 
     client._post = fake_post
     return client
-
 
 class TestClientParsing(unittest.TestCase):
     """夹具回放：信封→内嵌 JSON 的解析与业务面参数。"""
@@ -126,7 +129,6 @@ class TestClientParsing(unittest.TestCase):
         self.assertIn("不计费", str(ctx.exception))
         self.assertEqual(client._calls, 1)
 
-
 class TestFailClosed(unittest.TestCase):
     """网络/信封坏＝明确报错，不静默不重试。"""
 
@@ -169,7 +171,6 @@ class TestFailClosed(unittest.TestCase):
                 fh.write("[cn_lead]\nkey = 3\n")
             with self.assertRaises(CnLeadError):
                 load_cn_lead_config(path)
-
 
 class TestConfigPrecedence(unittest.TestCase):
     """Key 只从 config/环境读：优先级 环境变量 > toml [cn_lead] > 缺省。"""
@@ -231,7 +232,6 @@ class TestConfigPrecedence(unittest.TestCase):
             encoding="utf-8")
         self.assertNotIn("wsc_", cli_src)
 
-
 class TestRenderLeadLine(unittest.TestCase):
     """红线一：三种报告首行与末行都必须是线索层标注，逐字固定。"""
 
@@ -275,7 +275,6 @@ class TestRenderLeadLine(unittest.TestCase):
         self.assertIn("---- 正文（库内清洗件，非官方原件）----", text)
         self.assertIn("本院认为", text)
 
-
 class _FakeClient:
     """CLI 面注入替身：不发网络包。"""
 
@@ -298,7 +297,6 @@ class _FakeClient:
 
     def get_judgment(self, case_no, include_body=True, max_chars=None):
         return self._maybe_raise("get", caseNo=case_no, include_body=include_body)
-
 
 class TestCliInProcess(unittest.TestCase):
     """CLI 面注入假客户端：退出码与首行标注。"""
@@ -370,7 +368,6 @@ class TestCliInProcess(unittest.TestCase):
             ["cn-lead-search", "--q", "交通事故"], _FakeClient(inner))
         self.assertNotIn("单域调试入口", out)
 
-
 class TestCliSubprocessOffline(unittest.TestCase):
     """子进程面（只走不联网的错误路径）。"""
 
@@ -380,7 +377,7 @@ class TestCliSubprocessOffline(unittest.TestCase):
         env.pop(ENV_KEY, None)
         return subprocess.run(
             [sys.executable, "-m", "factscribe_legal", *args],
-            cwd=PKG_ROOT, env=env, capture_output=True, text=True)
+            cwd=PKG_ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
 
     def test_empty_q_exit2_without_network(self):
         proc = self.run_cli("cn-lead-search", "--q", "  ")
@@ -400,7 +397,6 @@ class TestCliSubprocessOffline(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertIn("usage:", proc.stdout)
                 self.assertNotIn("单域调试入口", proc.stdout)  # --help 不掺提示行
-
 
 if __name__ == "__main__":
     unittest.main()

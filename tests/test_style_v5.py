@@ -27,14 +27,19 @@ sys.path.insert(0, str(ROOT))
 
 from factscribe.config import load_config, load_sections  # noqa: E402
 from factscribe.style import (analyze, filter_new_findings,  # noqa: E402
+
                               load_style_rules)
+
+# 子进程通道钉 UTF-8：这台机器的控制台编码装不下中文时（en-US Windows 是 cp1252），
+# 子进程吐的中文会变成问号——断言就比不了。钉死之后两端口径同一
+# （与 tests/test_prescription.py、tests/test_console_encoding.py 同一口径）。
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 PROJECT_TOML = """[project]
 title = "t"
 sections = "sections/*.tex"
 facts = "facts/*.toml"
 """
-
 
 def make_project(parent, body: str, rules: str | None = None,
                  extras: dict | None = None) -> Path:
@@ -49,14 +54,12 @@ def make_project(parent, body: str, rules: str | None = None,
         (root / name).write_text(content, encoding="utf-8")
     return root
 
-
 def analyze_text(parent, body: str, rules: str | None = None,
                  extras: dict | None = None):
     root = make_project(Path(parent) / "after", body, rules, extras)
     cfg = load_config(root)
     loaded, path = load_style_rules(root)
     return analyze(cfg, load_sections(cfg), loaded, rules_path=path)
-
 
 def analyze_pair(parent, before_body: str, after_body: str,
                  rules: str | None = None):
@@ -73,17 +76,14 @@ def analyze_pair(parent, before_body: str, after_body: str,
     baseline = analyze(before_cfg, before_sections, loaded, rules_path=path)
     return filter_new_findings(after, baseline), after, baseline
 
-
 def codes(result) -> set:
     return {f.code for f in result.findings}
-
 
 def run_style(root: Path, *args: str):
     env = dict(os.environ, PYTHONPATH=str(ROOT))
     cmd = [sys.executable, "-m", "factscribe", "style", str(root), *args]
     return subprocess.run(cmd, cwd=str(ROOT), env=env,
-                          capture_output=True, text=True)
-
+                          capture_output=True, text=True, encoding="utf-8")
 
 # --------------------------------------------------------------------------
 # 1. HEADING_ECHO
@@ -130,7 +130,6 @@ ECHO_NO_BODY = (
     "\\section{Next}\n\n"
     "We describe the pipeline in enough detail to form a sentence.\n"
 )
-
 
 class TestHeadingEcho(unittest.TestCase):
     def test_positive_english_restates_heading(self):
@@ -192,7 +191,6 @@ class TestHeadingEcho(unittest.TestCase):
             result = analyze_text(tmp, ECHO_NO_BODY)
         self.assertNotIn("HEADING_ECHO", codes(result))
 
-
 # --------------------------------------------------------------------------
 # 2. TERM_FIRST_IN_HEADING（文案修订：禁止三种伪满足）
 # --------------------------------------------------------------------------
@@ -206,7 +204,6 @@ TERM_GLOSSARY = (
     "canonical\taliases(en)\taliases(cn)\tcategory\n"
     "Retrieval Augmented\tretrieval augmented\t\t写作\n"
 )
-
 
 class TestTermFirstCopy(unittest.TestCase):
     def test_suggestion_forbids_three_pseudo_definitions(self):
@@ -237,7 +234,6 @@ class TestTermFirstCopy(unittest.TestCase):
             result = analyze_text(tmp, body)
         self.assertIn("HEADING_ECHO", codes(result))
 
-
 # --------------------------------------------------------------------------
 # 3. HEADING_RELATION_CHANGED（需 --before）
 # --------------------------------------------------------------------------
@@ -262,7 +258,6 @@ REL_ZH_BEFORE = (
 )
 REL_ZH_AFTER = REL_ZH_BEFORE.replace("提示词对机制。", "提示词。")
 REL_ZH_SAME = REL_ZH_BEFORE
-
 
 class TestHeadingRelationChanged(unittest.TestCase):
     def test_positive_english_replacement(self):
@@ -303,7 +298,6 @@ class TestHeadingRelationChanged(unittest.TestCase):
                 rules='heading_relation_words = ["versus"]\n')
         self.assertNotIn("HEADING_RELATION_CHANGED", codes(new))
 
-
 # --------------------------------------------------------------------------
 # 4. HEADING_SUBJECT_LOST（需 --before）
 # --------------------------------------------------------------------------
@@ -341,7 +335,6 @@ LOST_SUBJECT_BACK_IN_SENTENCE = (
     "\\paragraph{提示词} 机制决定了这一回合何时收口。\n"
 )
 
-
 class TestHeadingSubjectLost(unittest.TestCase):
     def test_positive_chinese_subject_lost(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -375,7 +368,6 @@ class TestHeadingSubjectLost(unittest.TestCase):
             result = analyze_text(tmp, LOST_ZH_AFTER)
         self.assertNotIn("HEADING_SUBJECT_LOST", codes(result))
 
-
 # --------------------------------------------------------------------------
 # 5. style --diff：只报本次改写新增的违规
 # --------------------------------------------------------------------------
@@ -394,7 +386,6 @@ DASH_TWO = (
     "We propose a new method—it runs on one machine and report every result.\n"
     "A second note—one aside does not change the measured outcome.\n"
 )
-
 
 class TestStyleDiff(unittest.TestCase):
     def test_clean_before_and_after_reports_nothing(self):
@@ -444,7 +435,6 @@ class TestStyleDiff(unittest.TestCase):
         self.assertEqual(proc.returncode, 3, proc.stderr)
         payload = json.loads(proc.stdout)
         self.assertEqual(payload["diff"]["new_findings"], 1)
-
 
 # --------------------------------------------------------------------------
 # 6. 批 84 的 6 个真实退步：最小复现夹具
@@ -500,7 +490,6 @@ SAMPLE_ZH_04_AFTER = (
     "\\paragraph{提示词} 我们先把要求的流程写成六条约束。\n"
 )
 
-
 class TestBatch84Regressions(unittest.TestCase):
     """批 84 盲评判为退步的 6 处改动，每处 3–5 行 LaTeX 最小复现。"""
 
@@ -537,7 +526,6 @@ class TestBatch84Regressions(unittest.TestCase):
                 tmp, SAMPLE_ZH_04_BEFORE, SAMPLE_ZH_04_AFTER)
         self.assertIn("HEADING_RELATION_CHANGED", codes(new))
         self.assertIn("HEADING_SUBJECT_LOST", codes(new))
-
 
 # --------------------------------------------------------------------------
 # 7. v5b：收紧精度（只降噪，不丢召回）
@@ -628,7 +616,6 @@ BOUNDARY_RELATION_TITLE = (
     "as six constraints.\n"
 )
 
-
 class TestTightenedPrecision(unittest.TestCase):
     """批 88：两条复检规则收紧后的正/负例锁。"""
 
@@ -710,7 +697,6 @@ class TestTightenedPrecision(unittest.TestCase):
             BOUNDARY_RELATION_TITLE.replace("mechanism", "trigger"))
         self.assertIn("HEADING_SUBJECT_LOST", fired)
         self.assertNotIn("HEADING_RELATION_CHANGED", fired)
-
 
 if __name__ == "__main__":
     unittest.main()

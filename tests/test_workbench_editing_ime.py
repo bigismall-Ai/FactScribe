@@ -223,7 +223,9 @@ class BrowserBehaviourTests(unittest.TestCase):
         cls.url = "http://127.0.0.1:%d/" % server.server_address[1]
         proc = subprocess.run(
             ["node", str(DRIVER), cls.url],
-            capture_output=True, text=True, timeout=300,
+            # node 的 stdout **永远是 UTF-8**（不管本机控制台是什么编码）：
+            # 按 locale 解会在中文 Windows 上把 stdout 解成 None。
+            capture_output=True, text=True, encoding="utf-8", timeout=300,
             cwd=str(ROOT),
         )
         cls.raw = proc.stdout.strip()

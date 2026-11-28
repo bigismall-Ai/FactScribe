@@ -23,7 +23,7 @@
 | 法国法条 | `DATE_DEBUT` + `DATE_FIN` 区间（**不看 ETAT**） | 区间与参考日比 | `date_debut <= ref < date_fin` ⇒ `in_force`；`date_fin <= ref` ⇒ `repealed`；`date_debut > ref` ⇒ `unknown`（未来才生效，尚未在效） | 两字段皆空 ⇒ `unknown`＋`effective_from`/`effective_to` 填 `—` |
 | 中国法规 | `SXX` 状态标志 | 单值枚举 | `3`⇒`in_force`；`1`（已废止）⇒`repealed`；`2`（已修改）⇒`unknown`；`4`（未生效）⇒`unknown`（**已定**，见 §2.2）；其余/缺失⇒`unknown` | `SXX` 缺失 ⇒ `unknown`；失效日不可得 ⇒ `effective_to` 填 `—` |
 | 西班牙法条 | 官方整件 `official/act.xml` 的三个效力标志 `estatus_derogacion`／`estatus_anulacion`／`vigencia_agotada`（**不用 `estado_consolidacion`**，已定见 §2.3）＋ `fecha_vigencia`（生效日） | 标志位 + 日期比 | 任一标志为 `S` ⇒ `repealed`；全 `N` 且 `fecha_vigencia <= ref` ⇒ `in_force`；全 `N` 且 `fecha_vigencia > ref` ⇒ `unknown`；判不出 ⇒ `unknown` | `fecha_vigencia` 缺失 ⇒ `unknown`；`effective_to` 恒填 `—`（合并文本无终止日） |
-| 意大利法条 | **无官方效力字段**（AKN 只有 `<act name="monovigente">`） | 无 | 取件口径：`asof` 日取到的就是该日生效版 ⇒ 记 `in_force`（弱口径，非官方判定） | 官方层取不到 ⇒ 若连 `asof` 也没有 ⇒ `unknown` |
+| 意大利法条 | **国家官方法律数据库的合并版本**里的 act 级废止标记（`PROVVEDIMENTO ABROGATO`） | 官方合并版本自证 | 合并版本带 act 级废止标记 ⇒ `repealed`；无该标记 ⇒ `in_force`；段落级标记（`ARTICOLO`／`COMMA`／`LETTERA`／`PERIODO ABROGATO`）**不算**整部法废止 | 官方取不到／判不出 ⇒ `unknown`（不猜） |
 | 意大利判例 | 不适用 | 无 | 三态**不适用** ⇒ `—` | 一律 `—` |
 | 法国判例 | 不适用 | 无 | 三态**不适用** ⇒ `—` | 一律 `—` |
 | 意大利 CCNL | `scadenza_ultimo_accordo`（末次协议到期日）＋ `inizio_storia` | 日期比 | 到期日 ≥ 参考日 ⇒ `in_force`；到期日 < 参考日 ⇒ `unknown`（不是 `repealed`，见 §2.5） | 到期日为空 ⇒ `unknown` |
@@ -144,20 +144,45 @@
 - 📌 BOE 另有两个**可选**废止日字段 `fecha_derogacion`／`fecha_anulacion`
   （本次三件官方整件**未带**）⇒ 后续接入时用于填 `effective_to`；**本轮不改判定**。
 
-### 2.4 意大利法条：官方件无生效字段
+### 2.4 意大利法条：`status` 走**国家官方法律数据库的合并版本**自证（生效区间仍是缺）
 
 - 源字段：`corpus/it/run-20261116-it-1990n241/art_1.it.card.txt:7-9`
   （`VERSION_DATE: 2026-04-21`、`FETCH_VIGENZA: 20261116`、`REFERENCE_DATE: 2026-11-16`）。
 - `VERSION_DATE` 同西班牙，是文本日期戳（`factscribe_legal/it_verify.py:178-179` 注释同义）。
 - 官方件实读：`corpus/it/run-20261116-it-1990n241/official/act.akn.xml`
   头部 `<act name="monovigente">`（monovigente＝单一生效版本），grep 全文件只有
-  `datatype="xsd:date"` 两处命中，**无 vigenza、无生效区间**。
+  `datatype="xsd:date"` 两处命中，**无 vigenza、无生效区间**
+  ⇒ `effective_from`/`effective_to` 仍填 `—`（**不许拿 status 反推日期**）。
 - `FETCH_VIGENZA` 是取件参数（`dataVigenza`），语义＝「参考日当天生效的版本」
   （`corpus/README.md:40-42` 明写「意大利侧取件参数 dataVigenza＝参考日当天生效的版本」）。
-- ⇒ 统一层只能记**弱口径** `in_force`（取件日当刻生效），并在文档里注明这是取件口径不是官方效力判定；
-  真正的 `effective_from`/`effective_to` 填 `—`。
-- **盲区**：意大利的 `status` 实质上无法从语料自证。真正的效力判定需要另接
-  Normattiva 的「vigente/abrogato」元数据接口，本轮不覆盖。
+- **`status` 改由官方合并版本自证**（不再用取件口径的弱口径）：
+  - 判据**只认 act 级** `PROVVEDIMENTO ABROGATO`（整部法件被废止）⇒ `repealed`。
+    官方合并版本里的表现：条文正文整篇被替换成
+    `((PROVVEDIMENTO ABROGATO DAL D.P.R. 13 DICEMBRE 2010, N. 248))`，
+    且 `<analysis><passiveModifications>` 里有一条同样的注记；
+  - **段落级标记不算整部法废止**：`ARTICOLO ABROGATO` / `COMMA ABROGATO` /
+    `LETTERA ABROGATA` / `PERIODO ABROGATO` 是单条／单款／单字母／单期间被废止
+    —— 实测**现行有效**的 190/2012 合并版本里就有 10 处 `COMMA ABROGATO`、
+    3 处 `LETTERA ABROGATA`；1990/241 里有 2 处 `ARTICOLO ABROGATO`、
+    1 处 `PERIODO ABROGATO`。拿段落级标记当整部法废止判据＝假绿；
+  - `PROVVEDIMENTO` **单独出现**也不算（1990/241 的标题
+    「EFFICACIA ED INVALIDITA' DEL PROVVEDIMENTO AMMINISTRATIVO」实测 1 处）；
+  - 官方取不到／判不出 ⇒ `unknown`（**不猜**）：官方站回 HTML 错误页时**不许**
+    读成「官方没标废止 ⇒ in_force」——那是把失败页读成了有效结论；
+  - 判定实现：`factscribe_legal/it_official.py`（`judge_akn`）；取件纪律同文件
+    （ELI 两步走取 AKN、限速、退避、robots、UA）。
+- **取件通道**：时间与历史版本查询**只走 AKN 通道**——官方 OpenData JSON 的
+  `dataVigenza` 实测不生效（传历史日期仍返回现行版）；AKN 两步走
+  （先 GET ELI 的 CONSOLIDATED 页建会话，再从页面解析参数一致的
+  `/do/atto/caricaAKN` 链接，同会话取 AKN）才是按日期取版本的可靠办法。
+- **闸也用它**（`factscribe_legal/it_verify.py`）：意大利闸的默认路径直接
+  判语料里钉住的那份官方整件（哈希已核）⇒ 官方说整部法已废止就报黄牌
+  `IT_STATUS_REPEALED`（与法国闸的 `LEGAL_PROV_REPEALED` 同一档：已失效是黄牌
+  不是红牌）。默认**零网络**；参考日比钉住的那版新时，要按参考日现取官方合并版本
+  才判得出来（`FACTSCRIBE_IT_OFFICIAL_LIVE=1` 授权实发，同一 asof 命中缓存就不再
+  发）；判不出就**不报**（判不出不是「问题」，也不许拿旧口径充数）。
+- **仍缺**：`effective_from`/`effective_to`（官方合并版本无生效区间属性），
+  以及**没有官方合并版本可依的法条**（仓外批量件）⇒ 判不出时落 `unknown`。
 
 ### 2.5 意大利 CCNL：到期日 ≠ 失效日
 
@@ -193,13 +218,16 @@
 2. **三态**：`in_force` / `repealed` / `unknown`；**不适用填 `—`**。
 3. **判据归属**：统一层只定义三态的**名字与缺省**；**判据全部在各国 adapter**，
    各国特有断言（法国红黄牌四分支、中国 sxx 枚举、西班牙 fecha_vigencia、
-   意法条取件口径、CCNL 到期日）留在各国。
+   意法条 act 级废止标记、CCNL 到期日）留在各国。
 4. **不可反推**：凡官方侧没给失效日的（中国、意大利法条、西班牙），
    `effective_to` 一律 `—`，不得用 `status` 反推日期。
 5. **版本戳 ≠ 生效日**：五国的 `VERSION_DATE`／文本戳一律不映射到 `effective_from`；
    生效日只能来自 `DATE_DEBUT`（法）、`SXRQ`（中）、`fecha_vigencia`（西）。
-6. **取件口径要标出来**：意大利法条与 CCNL 的 `in_force` 含「取件日当刻」成分，
+6. **取件口径要标出来**：CCNL 的 `in_force` 含「取件日当刻」成分，
    文档与 `status_source` 标注区分，别让它冒充官方判定。
+   （意大利法条已改走官方合并版本自证：`status_source` 取
+   `it:normattiva_akn@<asof>`／`it:normattiva_akn_provvedimento_abrogato@<asof>`／
+   `it:normattiva_akn_unavailable` 等，判据出处一眼可查。）
 
 ## 4. 时点层的未覆盖项（明写，不假装覆盖）
 
@@ -207,8 +235,11 @@
   `"Finalizado"`，BOE 该字段的其它取值（如废止/暂停/草案）本轮未取证，
   ⇒ 该字段**一律留国别专属、不参与 status 判定**（已定口径，§2.3）——
   查不查取值域都不改变这条结论。
-- **意大利法条官方效力元数据未接**：Normattiva 侧有 vigente/abrogato 信息，
-  本轮未探接口。
+- **意大利法条：官方 JSON 侧的 vigente/abrogato 元数据仍未接**：判定只用
+  AKN 合并版本里的 act 级废止标记（`factscribe_legal/it_official.py`）；官方
+  OpenData JSON 的 `dataVigenza` 实测不生效，JSON 侧字段本轮未取证。
+- **意大利法条：没有官方合并版本可依的法条**（仓外批量件）⇒ 判不出时落
+  `unknown`（**不**退回取件口径的弱口径 `in_force`）。
 - **法国 bulk 全量包的已失效条文未取**：`fetch_corpus.py:733` 的 sample 过滤
   导致本地库无已失效条文，`repealed` 态在法国侧无实证样本。
 - **CCNL 协议正文未采**：无法核条款级事实，只能核协议级元数据。

@@ -145,7 +145,7 @@ source_attribution: <string>                       # 署名（建议新增，承
 fetched_at:      <ISO-8601>                        # 取件时刻
 asof:            <YYYY-MM-DD>                      # 时点版本基准日；取不到填 "—"
 decided_on:      <YYYY-MM-DD>                      # 判决日（仅 kind=case）
-status_source:   <string>                          # status 的判据出处（"国家:机制"，如 "cn:sxx"、"fr:date_range"）；取不到填 "—"
+status_source:   <string>                          # status 的判据出处（"国家:机制"，如 "cn:sxx"、"fr:date_range"、"it:normattiva_akn@2026-11-16"）；取不到填 "—"
 span:            <string>                          # 收据五元组之一，缺省 "—"
 face:            body | résumé | "—"                # 收据五元组之一
 how:             contains | numnorm | "—"            # 收据五元组之一
@@ -316,7 +316,16 @@ asof:            2026-11-17
    任一为 `S` ⇒ `repealed`；全 `N` 且 `fecha_vigencia <= 参考日` ⇒ `in_force`；
    全 `N` 且 `fecha_vigencia > 参考日` ⇒ `unknown`；判不出落 `unknown`（时点表 §2.3）。
    ⚠️ 这三个标志**在官方件里、但没进 `index.json`**（采集器未抽）——不是判据不存在。
-9. **意大利法条 `in_force` 是取件口径不是官方判定**——须用 `status_source` 标出来。
+9. **意大利法条 `status` 已改走官方合并版本自证**（不再是取件口径的弱口径）——
+   判据**只认 act 级** `PROVVEDIMENTO ABROGATO`（整部法件被废止）⇒ `repealed`；
+   段落级标记（`ARTICOLO`／`COMMA`／`LETTERA`／`PERIODO ABROGATO`）**不算**整部法废止；
+   官方取不到或判不出 ⇒ `unknown`（不猜，`unknown` ≠ 在效）。`status_source` 取
+   `it:normattiva_akn@<asof>`／`it:normattiva_akn_provvedimento_abrogato@<asof>`／
+   `it:normattiva_akn_unavailable` 等，判据出处一眼可查。
+   ⚠️ 对外措辞只写「**国家官方法律数据库的合并版本**」，不写「官方公布的正式文本」。
+   落地形态：**默认路径零网络**（判语料里钉住的那份官方整件）；参考日更新时要按
+   参考日现取才判得出来（`FACTSCRIBE_IT_OFFICIAL_LIVE=1` 授权实发，同一 asof 命中
+   缓存就不再发）；判不出落 `unknown`，闸不因此报牌。
 
 ---
 
@@ -346,7 +355,7 @@ asof:            2026-11-17
 |---|---|---|
 | 中国 sxx=2（修改）的三态归属 | **口径已定**：落 `unknown`（时点表 §2.2）；代码落地由第 3 步并行任务做，本轮只落文档 | 文档已定，代码未落 |
 | 西班牙 `estado_consolidacion` 完整取值域 | 本轮只见 `"Finalizado"`（3 个 run），BOE 其它取值未取证 | 该字段**已定不参与 status 判定**（时点表 §2.3），留国别专属；取值域未查不改变该结论 |
-| 意大利法条官方效力元数据（vigente/abrogato） | Normattiva 接口本轮未探 | 意法条 `status` 只能是弱口径 |
+| 意大利法条：官方 JSON 侧的 vigente/abrogato 元数据 | 判定只用 AKN 合并版本里的 act 级废止标记（`factscribe_legal/it_official.py`）；官方 OpenData JSON 的 `dataVigenza` 实测不生效，JSON 侧字段本轮未取证 | `status` 已能官方自证；JSON 侧证据未取证，仓外没有官方合并版本可依的法件仍落 `unknown` |
 | 法国已失效条文（`repealed` 态实证） | 采集端 `fetch_corpus.py:733` 只收 `VIGUEUR`；本地库无失效样本 | `repealed` 在法国侧无法实证 |
 | CCNL 协议正文与条款 | 本层只列表不取全文（`corpus-bulk-it/ATTRIBUTION`） | 协议只能核到元数据层 |
 | blobstore 171,801 张法国卡的逐张字段核对 | 未物化，只核了 manifest 的 kind 计数与首两条 | 该批卡的字段集推定与已物化的 3 张同构，**未逐张验证** |

@@ -8,7 +8,7 @@
   2. **第 3 步的时点字段**：`status` 三态、`asof`、`status_source`、
      `effective_from` / `effective_to` / `decided_on`，逐形状逐边界值断言
      （中国 sxx 四值、西班牙不采 `estado_consolidacion`、法国生效区间三分支、
-     意大利取件口径、判例不产 status、CCNL 到期日）。
+     意大利官方合并版本自证、判例不产 status、CCNL 到期日）。
   3. **统一读路径**：有公共层视图时走视图，没有时现场从旧卡推导；
      视图缺字段时从旧卡补齐（视图是缓存，不是唯一真相）。
   4. **fail-closed**：取不到必填字段就报错，不给空值混进统一层。
@@ -433,12 +433,19 @@ class TestFrenchDateRange(unittest.TestCase):
 
 
 class TestItalianProvisionStatus(unittest.TestCase):
-    """意大利法条：官方件无生效区间 ⇒ 取件口径的弱口径 in_force。"""
+    """意大利法条：status 走**官方合并版本**（act 级废止标记）自证。
+
+    官方件仍没有生效区间 ⇒ `effective_from`/`effective_to` 保持「—」；
+    但 status 不再是「取件口径」的弱口径，而是从国家官方法律数据库的
+    **合并版本**里读出来的官方判定（细则见
+    `docs/legal-card-contract-time-model.md` §2.4 与
+    `factscribe_legal/it_official.py`）。
+    """
 
     def test_real_card(self):
         out = it_provision.adapt(_card("it", IT_RUN, "art_1.it.card.txt"))
         self.assertEqual(out["status"], "in_force")
-        self.assertEqual(out["status_source"], "it:asof_semantics@2026-11-16")
+        self.assertEqual(out["status_source"], "it:normattiva_akn@2026-11-16")
         self.assertEqual(out["asof"], "2026-11-16")
 
     def test_no_effective_interval(self):
@@ -448,6 +455,7 @@ class TestItalianProvisionStatus(unittest.TestCase):
         self.assertEqual(out["effective_to"], MISSING)
 
     def test_without_fetch_dates_status_is_unknown(self):
+        """没有取件参考日、也没有官方件 ⇒ unknown（不落「—」，不猜 in_force）。"""
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         path = os.path.join(tmp, "art_1.it.card.txt")
@@ -458,6 +466,7 @@ class TestItalianProvisionStatus(unittest.TestCase):
         out = it_provision.adapt(path)
         self.assertEqual(out["status"], "unknown")
         self.assertEqual(out["asof"], MISSING)
+        self.assertIn("normattiva_akn", out["status_source"])
 
 
 class TestCaseLinesProduceNoStatus(unittest.TestCase):

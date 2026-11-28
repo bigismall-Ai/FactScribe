@@ -75,6 +75,7 @@ CODES = (
     ("IT_CARD_SHA256_MISMATCH", "red", "证据卡自身被改过", "it", "verify-it"),
     ("IT_QUOTE_MISMATCH", "red", "值不在条文里", "it", "verify-it"),
     ("IT_VERSION_GAP", "yellow", "版本基准落后参考日", "it", "verify-it"),
+    ("IT_STATUS_REPEALED", "yellow", "官方合并版本已标废止", "it", "verify-it"),
     # ---- es：西班牙法条（verify-es）----
     ("ES_SOURCE_HASH_MISMATCH", "red", "整件哈希不符", "es", "verify-es"),
     ("ES_CARD_MISSING", "red", "证据卡缺失", "es", "verify-es"),

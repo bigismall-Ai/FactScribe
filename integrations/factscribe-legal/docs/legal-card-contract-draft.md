@@ -127,7 +127,7 @@ source_attribution: <string>                       # 署名（建议新增，承
 fetched_at:      <ISO-8601>                        # 取件时刻
 asof:            <YYYY-MM-DD>                      # 时点版本基准日
 decided_on:      <YYYY-MM-DD>                      # 判决日（仅 kind=case）
-status_source:   <string>                          # status 的判据出处（如 "fr:date_range"）
+status_source:   <string>                          # status 的判据出处（如 "fr:date_range"、"it:normattiva_akn@2026-11-16"）
 span:            <string>                          # 收据五元组之一，缺省 "—"
 face:            body | résumé | "—"                # 收据五元组之一
 how:             contains | numnorm | "—"            # 收据五元组之一
@@ -276,7 +276,13 @@ asof:            2026-11-17
 7. **SXX=2（修改）语义分歧**——时点表 §2.2，唯一待拍板的语义项。
 8. **西班牙 `estado_consolidacion` 不可当废止标志**——实读三法全是 `"Finalizado"`，
    而三法今天全部现行有效。
-9. **意大利法条 `in_force` 是取件口径不是官方判定**——须用 `status_source` 标出来。
+9. **意大利法条 `status` 已改走官方合并版本自证**（不再是取件口径的弱口径）——
+   判据**只认 act 级** `PROVVEDIMENTO ABROGATO`（整部法件被废止）⇒ `repealed`；
+   段落级标记（`ARTICOLO`／`COMMA`／`LETTERA`／`PERIODO ABROGATO`）**不算**整部法废止；
+   官方取不到或判不出 ⇒ `unknown`（不猜，`unknown` ≠ 在效）。`status_source` 取
+   `it:normattiva_akn@<asof>`／`it:normattiva_akn_provvedimento_abrogato@<asof>`／
+   `it:normattiva_akn_unavailable` 等，判据出处一眼可查。
+   ⚠️ 对外措辞只写「**国家官方法律数据库的合并版本**」，不写「官方公布的正式文本」。
 
 ---
 

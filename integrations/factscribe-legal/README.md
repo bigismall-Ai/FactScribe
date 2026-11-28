@@ -435,6 +435,15 @@ TOML 读取（`factscribe_legal/_toml.py`）有一处刻意设计：3.11+ 用标
 取件、钉哈希、建卡、选版（`date_debut <= T < date_fin`）的脚本在各自的工程仓里，
 本包只消费「已经钉好哈希的官方件」。
 
+**意大利法条的 `status` 也走这条通道**：判定读的是**国家官方法律数据库的
+合并版本**（AKN）里的 act 级废止标记 `PROVVEDIMENTO ABROGATO`——只有整部法件
+被废止才判 `repealed`；段落级标记（`ARTICOLO`／`COMMA`／`LETTERA`／
+`PERIODO ABROGATO`）**不算**整部法废止；官方取不到或判不出落 `unknown`
+（**不猜**，`unknown` ≠ 在效）。取件按参考日走 ELI 两步走取 AKN，限速 ≥2 秒、
+串行单线程、自报 User-Agent、429/403/5xx 分钟级指数退避、robots 禁路径不碰
+（实现见 `factscribe_legal/it_official.py`）。
+⚠️ 对外措辞只写「国家官方法律数据库的合并版本」，不写「官方公布的正式文本」。
+
 线索层（`cn-lead-*`）**不在上表**：它的数据源是第三方聚合库文书查，不是官方
 开放数据通道，也没有可钉哈希的官方字节——这正是它只能当线索、不能当官方件、
 进不了核验槽的根本原因（见「中国判例线索层」专节）。

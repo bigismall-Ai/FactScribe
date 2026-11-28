@@ -251,9 +251,12 @@ class TestCjkFontFallback(unittest.TestCase):
             try:
                 patched = (kept / "project" / "main.tex").read_text(
                     encoding="utf-8")
+                # 注入的字体路径是 **LaTeX 安全形**（正斜杠：反斜杠在
+                # LaTeX 里是转义符），产品侧 buildpdf.rewrite_cjk_font 用
+                # as_posix()——所以期望值也用 posix 形，不跟平台走。
                 self.assertIn(
                     "\\setCJKmainfont[Path=%s/,BoldFont=MyFont.ttf]{MyFont.ttf}"
-                    % font.parent, patched)
+                    % font.parent.as_posix().rstrip("/"), patched)
             finally:
                 shutil.rmtree(kept, ignore_errors=True)
 

@@ -102,6 +102,14 @@ _STATUS_BY_CODE = {
 class _Handler(BaseHTTPRequestHandler):
     server_version = "factscribe/%s" % VERSION
 
+    #: 本轮请求的请求体是否已经被读走（读走了就不能再排空）。
+    _body_consumed = False
+
+    def parse_request(self):
+        """每个请求重置「请求体读走了没有」——连接复用时不能沿用上一轮。"""
+        self._body_consumed = False
+        return super().parse_request()
+
     def log_message(self, fmt, *args):  # noqa: N802 - stdlib signature
         """不往 stderr 刷每请求日志；需要时由宿主读响应。"""
 
@@ -127,19 +135,25 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _error(self, code: int, error_code: str, message: str,
                **extra) -> None:
+        # 回错误响应前先把请求体读干净（理由见 _drain_body）。
+        self._drain_body()
         err = {"code": error_code, "message": message}
         err.update(extra)
         self._send(code, {"ok": False, "error": err})
 
     def _drain_body(self) -> None:
-        """把请求体读干净再回拒绝。
+        """把请求体读干净再回错误响应。
 
         不读就回 403/401 的话，连接上留着没收完的请求体。Windows 关掉
         这样一个连接发的是 RST 而不是 FIN，客户端正在写的 body 就被打断
         ——它拿到的是 ConnectionAbortedError（WinError 10053），而不是
         它该拿到的 403。Linux 上关连接的时机不同，所以那边看不出来。
         读完再回，两边的结论就一致了。
+
+        已经读走过的请求体不再排空（再读一次会等一个永远不来的字节）。
         """
+        if self._body_consumed:
+            return
         try:
             length = int(self.headers.get("Content-Length", "0") or 0)
         except (TypeError, ValueError):
@@ -150,11 +164,7 @@ class _Handler(BaseHTTPRequestHandler):
             if not chunk:
                 break
             remaining -= len(chunk)
-
-    def _reject(self, code: int, error_code: str, message: str) -> None:
-        """拒绝一个请求：先读干净请求体，再回拒绝（理由见 _drain_body）。"""
-        self._drain_body()
-        self._error(code, error_code, message)
+        self._body_consumed = True
 
     def _origin_ok(self) -> bool:
         """带 Origin 的请求必须是本监听地址；没有 Origin（命令行/同源导航）放行。"""
@@ -191,6 +201,7 @@ class _Handler(BaseHTTPRequestHandler):
         if length > 8 * 1024 * 1024:
             raise ConfigError("请求体超过 8 MiB")
         raw = self.rfile.read(length) if length else b""
+        self._body_consumed = True
         try:
             data = json.loads(raw.decode("utf-8") or "{}")
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -221,8 +232,8 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 - stdlib signature
         path = urlparse(self.path).path
         if not self._origin_ok():
-            self._reject(403, "CROSS_ORIGIN",
-                         "跨源请求不接：只允许本监听地址（同源）")
+            self._error(403, "CROSS_ORIGIN",
+                        "跨源请求不接：只允许本监听地址（同源）")
             return
         if self.server.serve_ui and path in _STATIC:  # type: ignore[attr-defined]
             name, content_type = _STATIC[path]
@@ -251,8 +262,8 @@ class _Handler(BaseHTTPRequestHandler):
                              "version": VERSION, "service": "workbench"})
             return
         if not self._authorized():
-            self._reject(401, "UNAUTHORIZED",
-                         "需要 Bearer token（Authorization 或 X-FactScribe-Token）")
+            self._error(401, "UNAUTHORIZED",
+                        "需要 Bearer token（Authorization 或 X-FactScribe-Token）")
             return
         try:
             if path == "/api/capabilities":
@@ -318,12 +329,12 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802 - stdlib signature
         path = urlparse(self.path).path
         if not self._origin_ok():
-            self._reject(403, "CROSS_ORIGIN",
-                         "跨源请求不接：只允许本监听地址（同源）")
+            self._error(403, "CROSS_ORIGIN",
+                        "跨源请求不接：只允许本监听地址（同源）")
             return
         if not self._authorized():
-            self._reject(401, "UNAUTHORIZED",
-                         "需要 Bearer token（Authorization 或 X-FactScribe-Token）")
+            self._error(401, "UNAUTHORIZED",
+                        "需要 Bearer token（Authorization 或 X-FactScribe-Token）")
             return
         try:
             if path == "/api/legal/proposals":
@@ -443,12 +454,12 @@ class _Handler(BaseHTTPRequestHandler):
         # 缺这道闸＝任意页面可跨源改写正文。语义与其它三处一致：
         # 没有 Origin 头放行；带了 Origin 但不是本监听地址就拒。
         if not self._origin_ok():
-            self._reject(403, "CROSS_ORIGIN",
-                         "跨源请求不接：只允许本监听地址（同源）")
+            self._error(403, "CROSS_ORIGIN",
+                        "跨源请求不接：只允许本监听地址（同源）")
             return
         if not self._authorized():
-            self._reject(401, "UNAUTHORIZED",
-                         "需要 Bearer token（Authorization 或 X-FactScribe-Token）")
+            self._error(401, "UNAUTHORIZED",
+                        "需要 Bearer token（Authorization 或 X-FactScribe-Token）")
             return
         try:
             if path == "/api/sections":
@@ -584,8 +595,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _build(self) -> None:
         if not self.server.allow_build:  # type: ignore[attr-defined]
-            self._reject(403, "BUILD_DISABLED",
-                         "编译需要启动时加 --allow-build")
+            self._error(403, "BUILD_DISABLED",
+                        "编译需要启动时加 --allow-build")
             return
         from .cli import run_build_step  # 延迟导入，避免 cli↔serve 循环
         cfg = load_config(self._project())
@@ -835,12 +846,12 @@ class _Handler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:  # noqa: N802 - stdlib signature
         path = urlparse(self.path).path
         if not self._origin_ok():
-            self._reject(403, "CROSS_ORIGIN",
-                         "跨源请求不接：只允许本监听地址（同源）")
+            self._error(403, "CROSS_ORIGIN",
+                        "跨源请求不接：只允许本监听地址（同源）")
             return
         if not self._authorized():
-            self._reject(401, "UNAUTHORIZED",
-                         "需要 Bearer token（Authorization 或 X-FactScribe-Token）")
+            self._error(401, "UNAUTHORIZED",
+                        "需要 Bearer token（Authorization 或 X-FactScribe-Token）")
             return
         try:
             if path == "/api/projects":
